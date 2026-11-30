@@ -59,8 +59,8 @@
       </button>
     </div>
 
-    {#if shownError}
-      <p class="gc-error" role="alert">{shownError}</p>
+    {#if error}
+      <p class="gc-error" role="alert">{error}</p>
     {/if}
 
     <button class="gc-primary" type="submit" disabled={busy}>

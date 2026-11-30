@@ -251,7 +251,7 @@
 {#if booting}
   <div class="gc-root gc-loading">Загружаем админку…</div>
 {:else if !client || !session}
-  <LoginScreen {config} {initialError} onsuccess={onLogin} />
+  <LoginScreen config={config} initialError={authError} onsuccess={onLogin} />
 {:else}
   <div class="gc-root">
     <aside class="gc-sidebar">
