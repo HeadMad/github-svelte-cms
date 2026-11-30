@@ -1,0 +1,12 @@
+[
+  {
+    "slug": "kak-eto-rabotaet",
+    "title": "Как это работает",
+    "date": "2026-11-30",
+    "excerpt": "Демонстрационная статья: её можно изменить или удалить в админке.",
+    "cover": "",
+    "author": "HeadMad",
+    "tags": ["cms", "svelte", "github"],
+    "featured": true
+  }
+]

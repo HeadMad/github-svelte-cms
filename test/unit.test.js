@@ -1,0 +1,68 @@
+// Проверка чистых функций CMS без сети.
+import { encodeBase64, decodeBase64, resolveRole } from '../src/lib/git-cms/github.js';
+import { slugify, validate, normalizeRecord, sortByDateDesc, safeFileName } from '../src/lib/git-cms/utils.js';
+
+let failed = 0;
+const eq = (name, got, want) => {
+  const ok = JSON.stringify(got) === JSON.stringify(want);
+  if (!ok) {
+    failed++;
+    console.log(`FAIL ${name}\n  got:  ${JSON.stringify(got)}\n  want: ${JSON.stringify(want)}`);
+  } else console.log(`ok   ${name}`);
+};
+
+// base64: кириллица, эмодзи, переводы строк
+const samples = ['Привет, мир!', 'Ёжик 🦔 и «кавычки»', 'line1\nline2\tend', '', '1234567890'.repeat(50)];
+for (const text of samples) {
+  eq(`base64 roundtrip: ${JSON.stringify(text.slice(0, 18))}`, decodeBase64(encodeBase64(text)), text);
+}
+
+// точное совпадение с Buffer (совместимость с GitHub API)
+const rus = 'Тест: ёЁ №1 — «тире»';
+eq('base64 == Buffer', encodeBase64(rus), Buffer.from(rus, 'utf8').toString('base64'));
+
+// slugify
+eq('slugify ru', slugify('Привет, мир!'), 'privet-mir');
+eq('slugify смесь', slugify('Svelte 5: руны (runes)'), 'svelte-5-runy-runes');
+eq('slugify пусто', slugify('!!!'), '');
+
+// безопасные имена файлов
+eq('safeFileName', safeFileName('Моя картинка.PNG'), 'moya-kartinka.png');
+eq('safeFileName без расширения', safeFileName('фото'), 'foto');
+
+// валидация
+const schema = {
+  fields: [
+    { name: 'title', type: 'text', required: true },
+    { name: 'count', type: 'number' },
+    { name: 'status', type: 'select', options: ['draft', 'live'] }
+  ]
+};
+eq('validate: обязательное', validate(schema, { title: '' }).ok, false);
+eq('validate: ок', validate(schema, { title: 'a' }).ok, true);
+eq('validate: число', validate(schema, { title: 'a', count: 'abc' }).errors.count, 'Должно быть числом');
+eq('validate: select', validate(schema, { title: 'a', status: 'zzz' }).errors.status, 'Недопустимое значение');
+
+// нормализация: служебные поля сохраняются, пустое число → null
+eq(
+  'normalizeRecord',
+  normalizeRecord(schema, { title: '  Привет  ', count: '', extra: 'x' }, { legacy: 'keep' }),
+  { legacy: 'keep', title: 'Привет', count: null, status: '' }
+);
+
+// сортировка
+eq(
+  'sortByDateDesc',
+  sortByDateDesc([{ date: '2024-01-01' }, { date: '2026-05-05' }, {}]).map((i) => i.date ?? 'none'),
+  ['2026-05-05', '2024-01-01', 'none']
+);
+
+// роли
+eq('role admin', resolveRole({ admin: true, push: true, pull: true }, true), 'admin');
+eq('role editor', resolveRole({ push: true, pull: true }, false), 'editor');
+eq('role author', resolveRole({ push: true, pull: true }, true), 'author');
+eq('role viewer', resolveRole({ pull: true }, false), 'viewer');
+eq('role none', resolveRole({}, false), 'none');
+
+console.log(failed === 0 ? '\nВСЕ ПРОВЕРКИ ПРОЙДЕНЫ' : `\nПРОВАЛЕНО: ${failed}`);
+process.exit(failed === 0 ? 0 : 1);

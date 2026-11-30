@@ -1,0 +1,109 @@
+/** utils.js — чистые функции: слаги, валидация, сборка файлов для коммита. */
+
+/** «Привет, мир!» → «privet-mir» с транслитерацией кириллицы. */
+export function slugify(text) {
+  const map = {
+    а: 'a', б: 'b', в: 'v', г: 'g', д: 'd', е: 'e', ё: 'e', ж: 'zh', з: 'z', и: 'i',
+    й: 'y', к: 'k', л: 'l', м: 'm', н: 'n', о: 'o', п: 'p', р: 'r', с: 's', т: 't',
+    у: 'u', ф: 'f', х: 'h', ц: 'ts', ч: 'ch', ш: 'sh', щ: 'sch', ъ: '', ы: 'y', ь: '',
+    э: 'e', ю: 'yu', я: 'ya'
+  };
+  return String(text ?? '')
+    .toLowerCase()
+    .split('')
+    .map((ch) => (map[ch] !== undefined ? map[ch] : ch))
+    .join('')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 80);
+}
+
+/** Безопасное имя файла: только латиница, цифры, дефис, точка. */
+export function safeFileName(name) {
+  const dot = name.lastIndexOf('.');
+  const ext = dot > 0 ? name.slice(dot + 1).toLowerCase().replace(/[^a-z0-9]/g, '') : '';
+  const stem = slugify(dot > 0 ? name.slice(0, dot) : name) || 'file';
+  return ext ? `${stem}.${ext}` : stem;
+}
+
+export function emptyValues(schema) {
+  const out = {};
+  for (const field of schema.fields ?? []) {
+    if (field.type === 'boolean') out[field.name] = false;
+    else if (field.type === 'tags') out[field.name] = [];
+    else if (field.type === 'number') out[field.name] = '';
+    else out[field.name] = '';
+  }
+  return out;
+}
+
+/** Проверка обязательных полей. Возвращает { ok, errors }. */
+export function validate(schema, values) {
+  const errors = {};
+  for (const field of schema.fields ?? []) {
+    const value = values[field.name];
+    const empty =
+      value === undefined ||
+      value === null ||
+      value === '' ||
+      (Array.isArray(value) && value.length === 0);
+
+    if (field.required && empty) {
+      errors[field.name] = 'Обязательное поле';
+      continue;
+    }
+    if (field.type === 'number' && !empty && Number.isNaN(Number(value))) {
+      errors[field.name] = 'Должно быть числом';
+    }
+    if (field.type === 'select' && !empty && field.options?.length && !field.options.includes(value)) {
+      errors[field.name] = 'Недопустимое значение';
+    }
+  }
+  return { ok: Object.keys(errors).length === 0, errors };
+}
+
+/** Оставить только поля схемы (+ неизвестные ключи исходной записи, чтобы не терять данные). */
+export function normalizeRecord(schema, values, original = {}) {
+  const known = new Set((schema.fields ?? []).map((f) => f.name));
+  const out = {};
+
+  // сохраняем служебные/незнакомые ключи из исходного файла
+  for (const key of Object.keys(original)) {
+    if (!known.has(key)) out[key] = original[key];
+  }
+
+  for (const field of schema.fields ?? []) {
+    let value = values[field.name];
+    if (field.type === 'number') {
+      value = value === '' || value === null || value === undefined ? null : Number(value);
+    } else if (field.type === 'boolean') {
+      value = Boolean(value);
+    } else if (field.type === 'tags') {
+      value = Array.isArray(value) ? value.filter(Boolean) : [];
+    } else if (typeof value === 'string') {
+      value = value.trim();
+    } else {
+      // значение не задано — пишем пустую строку, чтобы поле не исчезало из JSON
+      value = value ?? '';
+    }
+    out[field.name] = value;
+  }
+  return out;
+}
+
+/** Сортировка записей: сначала новые (по date), записи без даты — в конце. */
+export function sortByDateDesc(items) {
+  return [...items].sort((a, b) => {
+    if (!a.date && !b.date) return 0;
+    if (!a.date) return 1;
+    if (!b.date) return -1;
+    return new Date(b.date) - new Date(a.date);
+  });
+}
+
+export function formatDate(value) {
+  if (!value) return '';
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return String(value);
+  return d.toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' });
+}
