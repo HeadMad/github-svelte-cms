@@ -2,5 +2,5 @@
   "siteName": "Git CMS для SvelteKit",
   "siteDescription": "Контент живёт в git-репозитории, редактируется в браузере. Ни базы данных, ни сервера.",
   "postsPerPage": 10,
-  "maintenanceMode": false
+  "maintenanceMode": true
 }
