@@ -6,7 +6,21 @@
     "excerpt": "Демонстрационная статья: её можно изменить или удалить в админке.",
     "cover": "",
     "author": "HeadMad",
-    "tags": ["cms", "svelte", "github"],
+    "tags": [
+      "cms",
+      "svelte",
+      "github"
+    ],
     "featured": true
+  },
+  {
+    "slug": "my",
+    "title": "Круто, моя статья!",
+    "date": "2026-11-30",
+    "excerpt": "",
+    "cover": "/media/mx3nj60i-1000038469.png",
+    "author": "HeadMad",
+    "tags": [],
+    "featured": false
   }
 ]
