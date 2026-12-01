@@ -1,74 +1,125 @@
 # Подключение Git CMS к своему проекту
 
-Инструкция для сайта на SvelteKit 2 + Svelte 5, который собирается
-`@sveltejs/adapter-static` и публикуется на GitHub Pages.
+Пакет `github-svelte-cms` — готовая CMS для сайта на **SvelteKit 2 + Svelte 5**,
+который собирается `@sveltejs/adapter-static` и публикуется на GitHub Pages.
+Контент лежит JSON-файлами в репозитории, редактируется из браузера,
+записывается коммитами через GitHub REST API. Базы данных и сервера нет.
 
 Содержание:
-1. [Подготовка](#1-подготовка)
-2. [Шаг 1. Скопировать ядро](#шаг-1-скопировать-ядро)
-3. [Шаг 2. Описать схему](#шаг-2-описать-схему)
-4. [Шаг 3. Подключить адаптер и base](#шаг-3-подключить-адаптер-и-base)
-5. [Шаг 4. Добавить /admin](#шаг-4-добавить-admin)
-6. [Шаг 5. Читать контент на сайте](#шаг-5-читать-контент-на-сайте)
-7. [Шаг 6. Workflow деплоя](#шаг-6-workflow-деплоя)
-8. [Как работает сохранение](#как-работает-сохранение)
-9. [Роли и права](#роли-и-права)
-10. [Безопасность](#безопасность)
-11. [Частые проблемы](#частые-проблемы)
+
+1. [Установка](#1-установка)
+2. [Схема контента](#2-схема-контента-cmsconfigjs)
+3. [Инициализация загрузчика](#3-инициализация-загрузчика)
+4. [Чтение контента на страницах](#4-чтение-контента-на-страницах)
+5. [Админка](#5-админка)
+6. [Токены и права](#6-токены-и-права)
+7. [Деплой на GitHub Pages](#7-деплой-на-github-pages)
+8. [Задержка публикации: prerender и fresh](#8-задержка-публикации-prerender-и-fresh)
+9. [Формат данных в репозитории](#9-формат-данных-в-репозитории)
+10. [Медиатека](#10-медиатека)
+11. [API пакета](#11-api-пакета)
+12. [Безопасность](#12-безопасность)
+13. [Частые проблемы](#13-частые-проблемы)
+14. [Разработка самого пакета](#14-разработка-самого-пакета)
 
 ---
 
-## 1. Подготовка
+## 1. Установка
 
-### Токен
+### Из GitHub
 
-GitHub → Settings → Developer settings → **Personal access tokens → Fine-grained tokens** →
-Generate new token.
-
-- **Repository access:** Only select repositories → ваш репозиторий.
-- **Permissions:**
-  - `Contents` — **Read and write**;
-  - `Pull requests` — **Read and write**;
-  - `Actions` — **Read and write** (для кнопки деплоя);
-  - `Metadata` — Read-only (выставляется сам).
-- **Expiration:** поставьте срок и не храните токен в коде.
-
-### GitHub Pages
-
-Settings → Pages → **Build and deployment → Source: GitHub Actions**.
-
-### Что нужно в проекте
-
+```bash
+npm install github:HeadMad/github-svelte-cms
 ```
-svelte ^5, @sveltejs/kit ^2, @sveltejs/adapter-static ^3, vite ^6, node 20+
+
+npm склонирует репозиторий, выполнит в нём `prepare` (`svelte-package`) и
+положит в `node_modules` только собранную папку `dist/`. Отдельно собирать
+ничего не нужно — но нужен доступ к сети и `git`.
+
+### Из npm-реестра (если пакет опубликован)
+
+```bash
+npm install github-svelte-cms
 ```
+
+### Требования
+
+| Пакет | Версия | Почему |
+|---|---|---|
+| `svelte` | `^5.0.0` | peer-зависимость: руны, `$props`, `$state` |
+| `@sveltejs/kit` | `^2.0.0` | peer-зависимость: `$app/paths`, `load({ fetch })` |
+| `@sveltejs/adapter-static` | `^3.0.0` | сайт статический |
+| Node | 18.13+ | нужен при сборке |
+
+`marked` и `isomorphic-dompurify` приезжают как обычные `dependencies` —
+ставить их руками не надо. Стили живут внутри `.svelte`-компонентов (scoped),
+поэтому отдельный CSS-импорт не нужен.
+
+### Проверка установки
+
+```js
+import { GitCmsAdmin, cms, withBase } from 'github-svelte-cms';
+```
+
+Пакет обязан использоваться внутри SvelteKit-проекта: внутри есть импорт
+`$app/paths` (учёт `base` при деплое в подпапку).
 
 ---
 
-## Шаг 1. Скопировать ядро
+## 2. Схема контента (`cms.config.js`)
 
-Скопируйте папку `src/lib/git-cms/` целиком:
+Один файл в корне проекта описывает репозиторий и коллекции. Админка строится
+по нему автоматически — новых компонентов писать не нужно.
 
+```js
+// cms.config.js
+export default {
+  github: {
+    // owner и repo можно не указывать: на <owner>.github.io/<repo>/ они
+    // определяются из адреса страницы, при сборке в Actions — из GITHUB_REPOSITORY
+    owner: 'ваш-логин',
+    repo: 'ваш-репозиторий',
+    branch: 'main',
+    dataDir: 'static/data',     // где лежат JSON (путь в git)
+    mediaDir: 'static/media',   // где лежат картинки
+    publicMediaUrl: '/media',   // что записывается в JSON
+    deployWorkflow: 'deploy.yml' // кнопка «Опубликовать сейчас» (необязательно)
+  },
+
+  collections: {
+    blog: {
+      label: 'Статьи',
+      icon: '📝',
+      type: 'folder',                                  // много записей
+      indexFields: ['title', 'date', 'excerpt', 'cover'],
+      fields: [
+        { name: 'title', label: 'Заголовок', type: 'text', required: true },
+        { name: 'slug', label: 'Slug', type: 'text' },
+        { name: 'date', label: 'Дата', type: 'date', required: true },
+        { name: 'cover', label: 'Обложка', type: 'image' },
+        { name: 'tags', label: 'Теги', type: 'tags' },
+        { name: 'featured', label: 'На главной', type: 'boolean' },
+        { name: 'content', label: 'Текст', type: 'markdown', required: true }
+      ]
+    },
+
+    settings: {
+      label: 'Настройки сайта',
+      icon: '⚙️',
+      type: 'single',                                  // один файл
+      fields: [
+        { name: 'siteName', label: 'Название', type: 'text', required: true },
+        { name: 'postsPerPage', label: 'Статей на страницу', type: 'number', min: 1, max: 50 }
+      ]
+    }
+  }
+};
 ```
-src/lib/git-cms/
-├── index.js
-├── github.js
-├── actions.js
-├── loader.js
-├── state.svelte.js
-├── utils.js
-└── components/
-    ├── GitCmsAdmin.svelte
-    ├── CollectionList.svelte
-    ├── FormBuilder.svelte
-    ├── MediaUploader.svelte
-    └── LoginScreen.svelte
-```
 
-Внешних зависимостей нет — только SvelteKit. Стили изолированы классом `.git-cms-root`
-и переменными `--gc-*`, поэтому не конфликтуют с существующим дизайном.
+Типы полей: `text`, `textarea`, `markdown`, `number`, `date`, `boolean`,
+`select`, `tags`, `image`.
 
-Дополнительно создайте реэкспорт конфига, чтобы не считать `../` в каждом маршруте:
+Чтобы конфиг был доступен как `$lib/cms-config.js`, добавьте реэкспорт:
 
 ```js
 // src/lib/cms-config.js
@@ -77,352 +128,252 @@ export { default } from '../../cms.config.js';
 
 ---
 
-## Шаг 2. Описать схему
+## 3. Инициализация загрузчика
 
-`cms.config.js` в корне проекта:
+`cms.initLoader(config)` вызывается **один раз** — в корневом `+layout.js`.
+Модульный код layout выполняется и при сборке (prerender), и в браузере,
+поэтому отдельным страницам инициализация уже не нужна.
 
 ```js
-export default {
-  github: {
-    owner: 'your-login',
-    repo: 'your-repo',
-    branch: 'main',
-    dataDir: 'static/data',        // JSON в репозитории
-    mediaDir: 'static/media',      // картинки в репозитории
-    publicMediaUrl: '/media',      // как путь пишется в JSON
-    deployWorkflow: 'deploy.yml'   // необязательно: кнопка «Опубликовать сейчас»
-  },
+// src/routes/+layout.js
+import config from '$lib/cms-config.js';
+import { cms } from 'github-svelte-cms';
 
-  collections: {
-    blog: {
-      label: 'Статьи',
-      icon: '📝',
-      type: 'folder',                                  // много записей
-      indexFields: ['title', 'date', 'excerpt', 'author', 'cover', 'tags'],
-      fields: [
-        { name: 'title',  label: 'Заголовок', type: 'text', required: true },
-        { name: 'slug',   label: 'Slug',      type: 'text' },
-        { name: 'date',   label: 'Дата',      type: 'date', required: true },
-        { name: 'author', label: 'Автор',     type: 'text', required: true },
-        { name: 'tags',   label: 'Теги',      type: 'tags' },
-        { name: 'cover',  label: 'Обложка',   type: 'image' },
-        { name: 'content', label: 'Текст',    type: 'markdown', required: true }
-      ]
-    },
+export const prerender = true;
+// 'always' — adapter-static пишет blog/index.html, а не blog.html:
+// GitHub Pages отдаёт 404 на адреса со слэшем, если файла index.html нет
+export const trailingSlash = 'always';
 
-    settings: {
-      label: 'Настройки',
-      icon: '⚙️',
-      type: 'single',                                  // один файл
-      fields: [
-        { name: 'siteName', label: 'Название', type: 'text', required: true },
-        { name: 'siteDescription', label: 'Описание', type: 'textarea' },
-        { name: 'postsPerPage', label: 'На страницу', type: 'number', min: 1, max: 50 }
-      ]
-    }
-  }
-};
+cms.initLoader(config);
 ```
 
-### Типы коллекций
-
-| `type` | Файлы | Для чего |
-|---|---|---|
-| `folder` | `blog/<slug>.json` + `blog/index.json` | статьи, проекты, товары |
-| `single` | `settings.json` | настройки, «О нас», контакты |
-
-### Типы полей
-
-| `type` | В JSON | В форме |
-|---|---|---|
-| `text` | строка | однострочное поле |
-| `textarea` | строка | 3 строки |
-| `markdown` | строка | 16 строк, моноширинный |
-| `number` | число | числовое поле (`min`/`max`) |
-| `date` | `YYYY-MM-DD` | выбор даты |
-| `boolean` | `true` / `false` | флажок |
-| `select` | строка из `options` | выпадающий список |
-| `image` | `/media/<file>` | drag&drop с превью |
-| `tags` | массив строк | чипы, ввод по Enter |
-
-`indexFields` попадают в `index.json` — список статей читается одним файлом,
-без загрузки каждой записи.
-
-> **Slug = имя файла.** Задайте его вручную или оставьте пустым: он будет
-> построен из заголовка с транслитерацией («Привет, мир!» → `privet-mir`).
-> У существующей записи slug не меняется.
+Если конфиг не инициализирован, первая же попытка чтения бросит ошибку с
+подсказкой, куда его добавить.
 
 ---
 
-## Шаг 3. Подключить адаптер и base
+## 4. Чтение контента на страницах
 
-`svelte.config.js`:
+Все функции чтения первым параметром принимают коллекцию, а последним —
+объект опций:
 
 ```js
+cms.getItem(collection, slug, { fetch, fresh, signal })
+cms.getCollection(collection, { fetch, fresh, signal })
+cms.getCollectionSlugs(collection, { fetch, fresh, signal })
+```
+
+- **`fetch`** — передавайте `fetch` из `load()`. При пререндере SvelteKit
+  ругается, если код ходит в сеть глобальным `fetch`; переданный `fetch`
+  заодно кэширует ответы внутри одного запроса.
+- **`fresh`** — читать сразу из репозитория, минуя артефакт Pages
+  (см. [раздел 8](#8-задержка-публикации-prerender-и-fresh)).
+- **`signal`** — `AbortSignal` для отмены.
+
+### Список и отдельная запись
+
+```js
+// src/routes/blog/+page.js
+import { cms } from 'github-svelte-cms';
+
+export const prerender = true;
+
+export async function load({ fetch }) {
+  const posts = await cms.getCollection('blog', { fetch });
+  return { posts: posts ?? [] };
+}
+```
+
+```js
+// src/routes/blog/[slug]/+page.js
+import { error } from '@sveltejs/kit';
+import { cms } from 'github-svelte-cms';
+
+export const prerender = true;
+
+// по странице на каждую запись из index.json
+export async function entries() {
+  const slugs = await cms.getCollectionSlugs('blog', {});
+  return slugs.map((slug) => ({ slug }));
+}
+
+export async function load({ params, fetch }) {
+  const post = await cms.getItem('blog', params.slug, { fetch });
+  if (!post) throw error(404, 'Статья не найдена');
+  return { post };
+}
+```
+
+Single-коллекцию читают без слага:
+
+```js
+const settings = await cms.getItem('settings', { fetch });
+```
+
+### Вывод markdown
+
+```svelte
+<script>
+  import { renderMarkdown, withBase, formatDate } from 'github-svelte-cms';
+
+  let { data } = $props();
+  const body = $derived(renderMarkdown(data.post.content));
+</script>
+
+<article>
+  <h1>{data.post.title}</h1>
+  <time>{formatDate(data.post.date)}</time>
+  {#if data.post.cover}
+    <img src={withBase(data.post.cover)} alt="" />
+  {/if}
+  {@html body}
+</article>
+```
+
+`renderMarkdown()` (он же `html()`) пропускает HTML через **DOMPurify**:
+`<script>`, `onerror`, `javascript:`-ссылки, `<iframe>`, `<style>`, `svg onload`
+и прочие векторы вырезаются, безопасные теги остаются. `markdownToText()` даёт
+плоский текст для `<title>` и `meta description`.
+
+`withBase(url)` добавляет `base` к локальным адресам (`/media/1.png` →
+`/repo/media/1.png`), внешние ссылки и `data:` возвращает как есть.
+
+### Статья без пересборки
+
+Клиентская страница читает свежий JSON сразу после сохранения:
+
+```js
+// src/routes/article/+page.js
+export const prerender = true;
+export const ssr = false;   // работает только в браузере
+```
+
+```js
+import { cms } from 'github-svelte-cms';
+const slug = new URL(location.href).searchParams.get('slug');
+const post = await cms.getItem('blog', slug, { fresh: true });
+```
+
+---
+
+## 5. Админка
+
+```svelte
+<!-- src/routes/admin/+page.svelte -->
+<script>
+  import { GitCmsAdmin } from 'github-svelte-cms';
+  import config from '$lib/cms-config.js';
+</script>
+
+<svelte:head>
+  <title>Админка</title>
+  <meta name="robots" content="noindex, nofollow" />
+</svelte:head>
+
+<GitCmsAdmin {config} />
+```
+
+```js
+// src/routes/admin/+page.js
+export const prerender = true;
+export const ssr = false;  // токен живёт в localStorage
+```
+
+Что внутри: вход по токену, список записей, форма по схеме (markdown-редактор
+с вкладкой «Предпросмотр»), загрузка картинок drag&drop, кнопка публикации
+и очистка медиатеки. Всё в одном коммите на сохранение.
+
+---
+
+## 6. Токены и права
+
+Нужен **Fine-grained token**: GitHub → Settings → Developer settings →
+Personal access tokens → Fine-grained tokens → Generate new token.
+Repository access: **Only select repositories** → ваш репозиторий.
+
+Права делятся на два профиля.
+
+### Администратор / редактор
+
+| Permission | Уровень | Зачем |
+|---|---|---|
+| `Contents` | Read and write | читать JSON, писать коммиты |
+| `Pull requests` | Read and write | черновики авторов, слияние PR |
+| `Actions` | Read and write | кнопка «Опубликовать сейчас» |
+| `Metadata` | Read-only | выдаётся автоматически |
+
+Роль определяется автоматически: `admin` (есть `admin`), `editor`
+(`push` без защиты ветки), `author` (`push` + защищённая ветка), `viewer`
+(только чтение).
+
+### Автор
+
+| Permission | Уровень | Зачем |
+|---|---|---|
+| `Contents` | Read and write | создать ветку и коммит с правкой |
+| `Pull requests` | Read and write | открыть PR со своей правкой |
+| ~~`Actions`~~ | — | не нужен: публикует редактор |
+
+Плюс в настройках репозитория включите защиту ветки `main`
+(Settings → Branches → Add branch protection rule): запрет прямого push.
+Тогда токен автора физически не сможет писать в `main`, а CMS увидит это
+(`GET /branches/main/protection`) и сама отправит правку в ветку
+`cms-draft/…` + PR. Редактор потом сливает PR кнопкой — или это делает
+GitHub после ревью.
+
+**Срок жизни** ставьте конечным и не храните токен в коде: CMS держит его
+только в `localStorage` браузера.
+
+---
+
+## 7. Деплой на GitHub Pages
+
+### adapter-static
+
+```js
+// svelte.config.js
 import adapter from '@sveltejs/adapter-static';
 
-// В GitHub Actions для <user>.github.io/<repo>/ base = '/<repo>'
 const repoName = process.env.GITHUB_REPOSITORY?.split('/')[1] ?? '';
 const isUserSite = repoName.endsWith('.github.io');
 const base = process.env.GITHUB_ACTIONS && !isUserSite && repoName ? `/${repoName}` : '';
 
 export default {
   kit: {
-    paths: { base, relative: false },   // абсолютные ссылки с учётом base
-    adapter: adapter({ pages: 'build', assets: 'build', strict: true })
+    paths: { base, relative: false },
+    adapter: adapter({
+      pages: 'build',
+      assets: 'build',
+      fallback: '404.html',   // SPA-оболочка для адресов без слэша и опечаток
+      precompress: false,
+      strict: true
+    })
   }
 };
 ```
 
-Сайт в корне домена (`user.github.io`) — `base` останется пустым, ничего менять не нужно.
-
----
-
-## Шаг 4. Добавить /admin
-
-**`src/routes/admin/+page.js`**
-
-```js
-export const prerender = true;
-export const ssr = false;   // работает с localStorage, только в браузере
-```
-
-**`src/routes/admin/+page.svelte`**
-
-```svelte
-<script>
-  import { GitCmsAdmin } from '$lib/git-cms/index.js';
-  import config from '$lib/cms-config.js';
-</script>
-
-<svelte:head>
-  <title>Админка</title>
-  <meta name="robots" content="noindex" />
-</svelte:head>
-
-<GitCmsAdmin {config} />
-```
-
-Откройте `/admin`, вставьте токен — увидите коллекции из схемы.
-
----
-
-## Шаг 5. Читать контент на сайте
-
-Загрузчик изоморфный: при сборке читает файлы с диска, в браузере — `fetch`.
-
-### Статические страницы (собираются при деплое)
-
-**`src/routes/blog/+page.js`**
-
-```js
-import { cms } from '$lib/git-cms/index.js';
-import config from '$lib/cms-config.js';
-
-export async function load() {
-  cms.initLoader(config);
-  return { articles: await cms.getCollection('blog') };
-}
-```
-
-**`src/routes/blog/+page.svelte`**
-
-```svelte
-<script>
-  import { base } from '$app/paths';
-  let { data } = $props();
-</script>
-
-<ul>
-  {#each data.articles as post (post.slug)}
-    <li><a href="{base}/blog/{post.slug}">{post.title}</a></li>
-  {/each}
-</ul>
-```
-
-### Отдельная статья (`/blog/<slug>`)
-
-```js
-// src/routes/blog/[slug]/+page.js
-import { error } from '@sveltejs/kit';
-import { cms } from '$lib/git-cms/index.js';
-import config from '$lib/cms-config.js';
-
-export async function entries() {
-  cms.initLoader(config);
-  return (await cms.getCollectionSlugs('blog')).map((slug) => ({ slug }));
-}
-
-export async function load({ params }) {
-  cms.initLoader(config);
-  const article = await cms.getItem('blog', params.slug);
-  if (!article) throw error(404, 'Не найдено');
-  return { article };
-}
-```
-
-### Статья без пересборки
-
-Если правка должна быть видна **сразу** после сохранения, сделайте страницу-шаблон,
-которая читает данные в браузере:
-
-```js
-// src/routes/article/+page.js
-export const prerender = true;
-export const ssr = false;
-```
-
-```svelte
-<script>
-  import { page } from '$app/state';
-  import { cms, withBase } from '$lib/git-cms/index.js';
-  import config from '$lib/cms-config.js';
-
-  cms.initLoader(config);
-
-  let article = $state(null);
-
-  $effect(() => {
-    const slug = page.url.searchParams.get('slug');
-    article = null;
-    if (!slug) return;
-    cms.getItem('blog', slug, { fresh: true }).then((item) => (article = item));
-  });
-</script>
-
-{#if article}
-  <h1>{article.title}</h1>
-  {#if article.cover}<img src={withBase(article.cover)} alt={article.title} />{/if}
-  <div>{article.content}</div>
-{/if}
-```
-
-Ссылки: `href="{base}/article?slug={post.slug}"`.
-
-**Что когда обновляется:**
-
-| Страница | Задержка |
-|---|---|
-| `/article?slug=…` и любые клиентские страницы | сразу (cache-busting `?t=`) |
-| prerender-страницы (`/blog/<slug>`) | после деплоя, 1–2 минуты |
-
-Картинки из JSON — всегда через `withBase(article.cover)`: путь в файле (`/media/…`)
-не знает про подпапку сайта.
-
-### Рендер Markdown
-
-Ничего доустанавливать не нужно: `marked` и санитайзер уже в зависимостях пакета, всё лежит в
-`src/lib/git-cms/markdown.js`.
-
-В Svelte-компоненте:
-
-```svelte
-<script>
-  import { html, markdownToText } from '$lib/git-cms/index.js';
-</script>
-
-<svelte:head>
-  <title>{markdownToText(article.title, 60)}</title>
-</svelte:head>
-
-<div class="body">{@html html(article.content)}</div>
-```
-
-Вне компонента (например, в `+page.js` для мета-тегов):
-
-```js
-import { renderMarkdown } from '$lib/git-cms/index.js';
-const cleaned = renderMarkdown(article.content);
-```
-
-#### Почему `html()`, а не `{@html marked.parse(...)}`
-
-`marked` пропускает сырой HTML из markdown-файла. Один автор с ролью `author` может случайно
-(или намеренно) вставить `<img src=x onerror=...>` — и это выполнится у всех читателей.
-`html()` вызывает `marked` и сразу прогоняет результат через DOMPurify, а на сервере
-(prerender/SSR) — через `isomorphic-dompurify`, так что очистка одинаковая в браузере и в сборке.
-
-Результат тестов на типовых payload'ах (`test/unit.test.js`):
-
-| Payload | На выходе |
-|---|---|
-| `<script>alert(1)</script>` | тег вырезан |
-| `<img src=x onerror="alert(1)">` | `<img src="x">` |
-| `<p onclick="...">` | атрибут удалён |
-| `[x](javascript:alert(1))` | ссылка вырезана |
-| `[x](data:text/html;base64,...)` | ссылка вырезана |
-| `<iframe>`, `<style>`, `<svg onload>` | теги вырезаны |
-
-Разрешено: заголовки, абзацы, списки, таблицы, `code`/`pre`, `blockquote`, `strong`/`em`,
-ссылки `http(s)`/`mailto`/относительные, картинки `http(s)`/относительные.
-
-#### Свой allowlist
-
-```js
-import { renderMarkdown } from '$lib/git-cms/index.js';
-
-// разрешить встраивание видео с одного домена
-const cleaned = renderMarkdown(article.content, {
-  allowedTags: ['iframe'],
-  allowedAttributes: { iframe: ['src', 'allowfullscreen', 'width', 'height'] },
-  allowedIframeHostnames: ['www.youtube-nocookie.com']
-});
-```
-
-Полный набор опций — стандартный конфиг DOMPurify (`ADD_TAGS`, `FORBID_TAGS`, `ALLOWED_ATTR` и т. д.).
-
-#### Плоский текст
-
-`markdownToText(md, limit)` убирает разметку и обрезает по границе слова с многоточием —
-для `<title>`, `meta description`, превью в списках:
-
-```js
-markdownToText('## Заголовок\n**текст** [ссылка](https://a.b)'); // 'Заголовок текст ссылка'
-markdownToText('один два три четыре пять', 9);                    // 'один два…'
-```
-
-#### Поле в админке
-
-Поле типа `markdown` — это textarea с панелью (жирный, курсив, заголовок, список, ссылка, код)
-и двумя вкладками: **Редактор** / **Предпросмотр**. Предпросмотр рендерится тем же `renderMarkdown`,
-поэтому показывает ровно то, что увидит читатель, — включая работу санитайзера.
-
-### Свежесть данных: `fresh` и фолбэк
-
-`readJson` сначала пробует артефакт из сборки, а при 404 (деплой ещё не доехал) идёт в
-`raw.githubusercontent.com`. Для страниц, которые должны показывать правку сразу, есть `fresh: true` —
-тогда сайт даже не запрашивается, данные берутся только из репозитория.
-
-```js
-const post = await cms.getItem('blog', slug, { fresh: true });
-```
-
-Демо-страница `/article/?slug=...` работает именно так. Отладочный переключатель
-`?fresh=0` возвращает обычный режим (сначала артефакт сайта, потом репозиторий) — удобно
-проверить, что фолбэк на 404 действительно срабатывает.
-
----
-
-## Шаг 6. Workflow деплоя
-
-`.github/workflows/deploy.yml`:
+`base` вычисляется сам: на `<user>.github.io/<repo>/` это `/repo`, на
+пользовательском сайте и локально — пустая строка.
+
+`fallback: '404.html'` даёт GitHub Pages оболочку SvelteKit: адрес `/admin`
+без завершающего слэша или опечатка в URL не показывают голую страницу 404,
+а поднимают приложение. Своя страница ошибки — `src/routes/+error.svelte`,
+она рендерится клиентским роутером.
+
+### Workflow
 
 ```yaml
-name: Deploy to GitHub Pages
-
+# .github/workflows/deploy.yml
+name: Deploy
 on:
   push:
     branches: [main]
-  workflow_dispatch:        # кнопка «Опубликовать сейчас» в админке
+  workflow_dispatch:
 
 permissions:
   contents: read
   pages: write
   id-token: write
-
-concurrency:
-  group: pages
-  cancel-in-progress: true
 
 jobs:
   build:
@@ -435,74 +386,273 @@ jobs:
       - run: npm run build
       - uses: actions/upload-pages-artifact@v3
         with: { path: build }
-
   deploy:
     needs: build
     runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+    environment: github-pages
     steps:
-      - id: deployment
-        uses: actions/deploy-pages@v4
+      - uses: actions/deploy-pages@v4
 ```
 
----
-
-## Как работает сохранение
-
-1. Валидация по схеме (обязательные поля, числа, `select`).
-2. Сборка файлов:
-   - картинка → `static/media/<base36>-<имя>.<ext>`;
-   - запись → `static/data/<коллекция>/<slug>.json`;
-   - `index.json` перечитывается **из репозитория** и пересобирается из `indexFields`
-     (чужие правки не затираются).
-3. Один коммит через Git Data API:
-   `ref → commit → blobs → tree → commit → ref`, с `force: false`.
-   Если любой шаг падает, ветка остаётся прежней.
-4. Push в `main` → workflow → деплой.
-
-Удаление — тот же путь: `sha: null` для файла записи плюс обновлённый `index.json`.
+Settings → Pages → **Source: GitHub Actions**.
 
 ---
 
-## Роли и права
+## 8. Задержка публикации: prerender и fresh
 
-Роль вычисляется по правам токена и защите ветки:
+Важно понимать, что происходит после «Сохранить».
 
-| Роль | Условие | Что может |
-|---|---|---|
-| **admin** | `permissions.admin` | всё: прямая запись, слияние PR, запуск workflow |
-| **editor** | `push`, ветка не защищена | прямая публикация |
-| **author** | `push`, ветка защищена | только черновик в ветке `cms-draft/…` + PR |
-| **viewer** | только `pull` | просмотр |
+### Prerender-страницы (`/blog/`, `/blog/<slug>/`)
 
-Чтобы включить ревью: Settings → Branches → правило для `main` →
-**Require a pull request before merging**. После этого все push-токены станут «авторами»,
-а слияние делает редактор или admin.
+Они собраны заранее в HTML. Новый контент попадает на сайт только после того,
+как GitHub Action пересоберёт проект: **1–2 минуты**. До этого страница
+физически старая — это не баг, а следствие статической генерации.
+
+### Клиентские страницы (`{ fresh: true }`)
+
+Страница, которая читает JSON в браузере, получает свежие данные за
+**2–5 секунд** после коммита:
+
+1. Запрос идёт на `${base}/data/…` — это артефакт Pages;
+2. пока сборка не закончилась, файла там нет и приходит `404`;
+3. загрузчик автоматически повторяет запрос к
+   `https://raw.githubusercontent.com/<owner>/<repo>/<branch>/static/data/…`
+   с параметром `?t=<timestamp>`.
+
+Тот же путь включается принудительно — `{ fresh: true }`. Отключить (для
+отладки) можно строкой `?fresh=0` на странице статьи.
+
+Итог: «сохранил → открыл статью → вижу правку» работает сразу; «сохранил →
+обновил список статей» — после деплоя.
+
+### Лимиты GitHub API
+
+Одно сохранение — **6–8 REST-запросов**, они укладываются в лимит
+**5000 запросов/час** на токен с большим запасом:
+
+| Шаг | Запросов |
+|---|---|
+| чтение head-коммита и его дерева | 2 |
+| blob на каждый файл (JSON записи + index.json + картинки) | 2–4 |
+| новое дерево | 1 |
+| коммит | 1 |
+| обновление ref (`force: false`) | 1 |
+
+Все файлы уходят **одним атомарным коммитом**: если ломается любой шаг,
+ветка не меняется — полузаписанных состояний не бывает. При конфликте ref
+(ветку успел обновить кто-то другой) коммит автоматически повторяется один
+раз с перечитыванием головы ветки.
+
+GraphQL-мутация `createCommitOnBranch` отправила бы всё одним HTTP-запросом,
+но требует другого набора прав и хуже диагностируется при ошибках: ради
+экономии 5–7 запросов из 5000 мы оставили REST. Это осознанный выбор,
+а не недоделка.
 
 ---
 
-## Безопасность
+## 9. Формат данных в репозитории
 
-- Токен лежит в `localStorage` — доступен любому JS на домене. Не подключайте на `/admin`
-  сторонние скрипты и следите за XSS на сайте.
-- Выдавайте токен на **один** репозиторий и с ограниченным сроком.
-- Публичный репозиторий = публичный контент. Закрытых данных здесь быть не может.
-- Лимит API — 5000 запросов в час на токен; одно сохранение ≈ 6–8 запросов.
-- Картинка до 5 МБ; они остаются в истории git навсегда.
+```
+static/
+├── data/
+│   ├── settings.json                   ← single-коллекция
+│   └── blog/
+│       ├── index.json                  ← список (только indexFields)
+│       └── kak-eto-rabotaet.json       ← запись целиком
+└── media/
+    └── m3f8a1-cover.png
+```
+
+### `static/data/blog/index.json`
+
+```json
+[
+  {
+    "slug": "kak-eto-rabotaet",
+    "title": "Как это работает",
+    "date": "2026-01-15",
+    "excerpt": "Короткий анонс для списка статей.",
+    "cover": "/media/m3f8a1-cover.png"
+  }
+]
+```
+
+Поля — ровно те, что перечислены в `indexFields`. Сортировка: сначала новые
+по `date`, записи без даты — в конце.
+
+### `static/data/blog/kak-eto-rabotaet.json`
+
+```json
+{
+  "title": "Как это работает",
+  "slug": "kak-eto-rabotaet",
+  "date": "2026-01-15",
+  "author": "Иван Петров",
+  "excerpt": "Короткий анонс для списка статей.",
+  "cover": "/media/m3f8a1-cover.png",
+  "tags": ["svelte", "cms"],
+  "featured": true,
+  "content": "## Подзаголовок\n\nТекст статьи в **markdown**.\n\n![картинка](/media/m3f8a1-cover.png)"
+}
+```
+
+Имя файла = `slug`. Неизвестные ключи, которых нет в схеме, сохраняются при
+редактировании — данные не теряются.
+
+### `static/data/settings.json`
+
+```json
+{
+  "siteName": "Мой сайт",
+  "siteDescription": "О чём этот сайт",
+  "postsPerPage": 10,
+  "maintenanceMode": false
+}
+```
+
+Файлы можно править и руками — админка подхватит изменения.
 
 ---
 
-## Частые проблемы
+## 10. Медиатека
+
+Картинки складываются в `mediaDir` с именем `<timestamp>-<slug>.имя.png`
+(кириллица транслитерируется), а в JSON пишется публичный путь
+`publicMediaUrl/имя`.
+
+При удалении статьи её обложка **не** удаляется — файл может использоваться
+в другой записи. Для уборки есть отдельный шаг:
+
+```js
+import { createClient, scanMedia, cleanupMedia } from 'github-svelte-cms';
+
+const client = createClient(config, token);
+
+// только посмотреть
+const { files, orphans, used } = await scanMedia({ client, config });
+console.log(`всего ${files.length}, используется ${used}, мусор ${orphans.length}`);
+
+// удалить найденное одним коммитом
+const result = await cleanupMedia({ client, config, orphans, role: 'editor' });
+```
+
+В админке это кнопка **«Очистить медиа»**: она показывает список файлов,
+на которые нет ни одной ссылки в JSON, и после подтверждения удаляет их
+одним коммитом (автор на защищённой ветке получит черновик-PR).
+
+---
+
+## 11. API пакета
+
+```js
+import {
+  // компоненты
+  GitCmsAdmin, CollectionList, FormBuilder, LoginScreen, MediaUploader,
+  // чтение и объект-фасад
+  cms, initLoader, getItem, getCollection, getCollectionSlugs,
+  withBase, publicUrl, rawUrl, readJson, resolveRepo, getConfig,
+  // markdown
+  renderMarkdown, html, markdownToText, escapeHtml,
+  // запись
+  saveItem, saveSingle, deleteItem, publishDraft, scanMedia, cleanupMedia,
+  // сессия и GitHub
+  createClient, readStoredToken, storeToken, canEdit, canPublish,
+  GitHubClient, GitHubError, resolveRole, ROLE_LABELS,
+  // утилиты
+  slugify, validate, normalizeRecord, sortByDateDesc, safeFileName,
+  formatDate, emptyValues, findOrphanedMedia
+} from 'github-svelte-cms';
+```
+
+| Экспорт | Назначение |
+|---|---|
+| `GitCmsAdmin` | готовая админка: `config` в props |
+| `cms.initLoader(config)` | инициализация, один раз в `+layout.js` |
+| `cms.getCollection(name, opts)` | список записей из `index.json` |
+| `cms.getItem(name, slug, opts)` | одна запись (slug не нужен для `single`) |
+| `cms.getCollectionSlugs(name, opts)` | слаги для `entries()` |
+| `cms.saveItem / saveSingle / deleteItem` | запись в репозиторий |
+| `cms.scanMedia / cleanupMedia` | поиск и удаление неиспользуемых медиа |
+| `renderMarkdown(md)` / `html(md)` | markdown → безопасный HTML |
+| `markdownToText(md, limit)` | markdown → плоский текст |
+| `withBase(url)` | добавить `base` к локальному адресу |
+| `createClient(config, token)` | `GitHubClient` с owner/repo из конфига |
+
+---
+
+## 12. Безопасность
+
+- Токен живёт только в `localStorage` браузера конкретного автора; в
+  репозиторий и в сборку он не попадает.
+- Markdown рендерится через DOMPurify: XSS из тела статьи не проходит
+  (`<script>`, обработчики событий, `javascript:`-ссылки, `<iframe>`,
+  `<style>`, `svg onload` вырезаются).
+- Админка помечена `noindex, nofollow` и недоступна без токена.
+- Права ограничиваются на стороне GitHub: токен автора не пишет в `main`,
+  CMS это видит и открывает PR.
+- Предпочитайте Fine-grained-токен с доступом к одному репозиторию и
+  конечным сроком; при утечке отзывайте его сразу.
+
+---
+
+## 13. Частые проблемы
 
 | Симптом | Причина и решение |
 |---|---|
-| `Не найдено (404)` при входе | Неверные `owner`/`repo` или токен выдан на другой репозиторий |
-| `GitHub отклонил запрос (403)` | У токена нет `Contents` / `Pull requests` в режиме Read and write |
-| `Ветка «main» не найдена` | Репозиторий пустой: сделайте первый коммит |
-| `422 Update is not a fast forward` | Кто-то сохранил раньше. Обновите страницу и повторите (force-push не делается) |
-| Картинка не открывается | Используйте `withBase(...)`, проверьте `base` в `svelte.config.js` |
-| 404 на `/data/...` в подпапке | `base` не задан: см. шаг 3 |
-| «Опубликовать сейчас» не работает | В workflow нет `workflow_dispatch` или у токена нет права `Actions` |
-| Правка не видна на сайте | Страница prerender-ится — подождите деплой или используйте клиентскую страницу |
+| 404 на `/admin/` | не выставлен `trailingSlash = 'always'` в `+layout.js` |
+| Ссылки ведут в корень домена | используйте `withBase()` для локальных путей |
+| «конфиг не инициализирован» | нет `cms.initLoader(config)` в корневом `+layout.js` |
+| Предупреждение про `fetch` при сборке | в `load()` не передан `{ fetch }` в `getItem`/`getCollection` |
+| Правки видны через 1–2 минуты | это prerender-страница; для мгновенного показа нужен `{ fresh: true }` |
+| `403` при сохранении | у токена нет `Contents: R/W` на этот репозиторий |
+| Сохранение уходит в PR вместо `main` | включена защита ветки — так и задумано для роли `author` |
+| Картинки не видны после публикации | проверьте `publicMediaUrl` и что `static/media/` попадает в сборку |
+
+---
+
+## 14. Разработка самого пакета
+
+Репозиторий — одновременно и библиотека, и демо-сайт.
+
+```
+src/lib/git-cms/     исходники пакета → собираются в dist/
+src/routes/          демо-сайт (эталон интеграции)
+static/data/         контент демо-сайта
+cms.config.js        схема демо-сайта
+```
+
+Демо импортирует пакет по настоящему имени — `from 'github-svelte-cms'` —
+через алиас в `vite.config.js`, поэтому примеры в документации и код
+демо-сайта совпадают.
+
+```bash
+npm install          # заодно соберёт dist (prepare)
+npm run dev          # демо-сайт на http://localhost:5173
+npm run package      # dist/ из src/lib/git-cms
+npm run check        # svelte-check (сначала пересобирает dist)
+npm test             # unit-тесты чистых функций
+npm run build        # статика демо-сайта в build/
+npm run lint:package # publint: валидность package.json и exports
+npm run verify       # всё вышеперечисленное по порядку
+```
+
+Состав пакета:
+
+| Файл | Что делает |
+|---|---|
+| `github.js` | клиент GitHub REST: права, коммиты, PR, работа с файлами |
+| `actions.js` | сохранение/удаление записи, очистка медиатеки |
+| `loader.js` | чтение контента: `node:fs` при сборке, `fetch` в браузере |
+| `markdown.js` | `marked` + DOMPurify |
+| `state.svelte.js` | токен, роли, `createClient` |
+| `utils.js` | слаги, валидация, нормализация, поиск сиротских медиа |
+| `components/*.svelte` | админка и её части |
+
+Правила для правок внутри `src/lib/git-cms/`:
+
+- только относительные импорты (`./utils.js`), никаких `$lib/...` —
+  иначе `svelte-package` соберёт битые пути;
+- `$app/paths` разрешён: его предоставляет SvelteKit потребителя;
+- `svelte` и `@sveltejs/kit` — только peer-зависимости;
+- после правки — `npm run package`, иначе демо и `svelte-check` увидят
+  устаревший `dist/`.

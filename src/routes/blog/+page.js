@@ -1,4 +1,4 @@
-import { cms } from '$lib/git-cms/index.js';
+import { cms } from 'github-svelte-cms';
 
 export const prerender = true;
 

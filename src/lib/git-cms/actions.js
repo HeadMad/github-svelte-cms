@@ -6,7 +6,7 @@
  */
 
 import { pickIndexFields } from './loader.js';
-import { normalizeRecord, safeFileName, slugify, sortByDateDesc, validate } from './utils.js';
+import { findOrphanedMedia, normalizeRecord, safeFileName, slugify, sortByDateDesc, validate } from './utils.js';
 
 function schemaOf(config, collection) {
   const schema = config.collections[collection];
@@ -36,8 +36,10 @@ async function readIndex(client, config, collection) {
  * @returns {Promise<{draft: boolean, prUrl?: string, message: string}>}
  */
 async function write(client, { files, message, title, role }) {
+  // files — массив или builder () => массив (см. GitHubClient.commitFiles: builder вызывается заново при повторе)
   if (role === 'author') {
-    const res = await client.createDraft({ files, message, title });
+    const resolved = typeof files === 'function' ? await files() : files;
+    const res = await client.createDraft({ files: resolved, message, title });
     return {
       draft: true,
       prUrl: res.prUrl,
@@ -87,19 +89,18 @@ export async function saveItem({
     content: json(record)
   });
 
-  // index.json перечитываем перед записью, чтобы не потерять чужие правки
-  const index = await readIndex(client, config, collection);
-  const entry = pickIndexFields(record, schema.indexFields ?? []);
-  const nextIndex = sortByDateDesc([...index.filter((e) => e.slug !== slug), entry]);
-
-  files.push({
-    path: `${config.github.dataDir}/${collection}/index.json`,
-    content: json(nextIndex)
-  });
+  // index.json перечитывается ИЗ ВЕТКИ при каждой попытке коммита (builder), а не один раз до записи:
+  // так при конфликте повтор не затирает чужие правки.
+  const indexFile = async () => {
+    const index = await readIndex(client, config, collection);
+    const entry = pickIndexFields(record, schema.indexFields ?? []);
+    const nextIndex = sortByDateDesc([...index.filter((e) => e.slug !== slug), entry]);
+    return { path: `${config.github.dataDir}/${collection}/index.json`, content: json(nextIndex) };
+  };
 
   const existed = Boolean(original.slug);
   return write(client, {
-    files,
+    files: async () => [...files, await indexFile()],
     role,
     message: existed ? `cms: обновлена запись «${record.title ?? slug}»` : `cms: добавлена запись «${record.title ?? slug}»`,
     title: existed ? `Обновление: ${record.title ?? slug}` : `Новая запись: ${record.title ?? slug}`
@@ -114,13 +115,15 @@ export async function deleteItem({ client, config, collection, item, role = 'edi
   const slug = item.slug;
   if (!slug) throw new Error('У записи нет slug');
 
-  const index = await readIndex(client, config, collection);
-  const nextIndex = index.filter((e) => e.slug !== slug);
-
-  const files = [
-    { path: `${config.github.dataDir}/${collection}/${slug}.json`, content: null },
-    { path: `${config.github.dataDir}/${collection}/index.json`, content: json(nextIndex) }
-  ];
+  // index.json читается заново на каждой попытке коммита (см. GitHubClient.commitFiles)
+  const files = async () => {
+    const index = await readIndex(client, config, collection);
+    const nextIndex = index.filter((e) => e.slug !== slug);
+    return [
+      { path: `${config.github.dataDir}/${collection}/${slug}.json`, content: null },
+      { path: `${config.github.dataDir}/${collection}/index.json`, content: json(nextIndex) }
+    ];
+  };
 
   return write(client, {
     files,
@@ -159,4 +162,68 @@ export async function saveSingle({ client, config, collection, values, original 
 export async function publishDraft({ client, number }) {
   await client.mergePullRequest(number);
   return 'Черновик слит в ветку публикации.';
+}
+
+/* ------------------------------------------------------------------ */
+/* Медиатека: поиск и удаление неиспользуемых файлов                   */
+/* ------------------------------------------------------------------ */
+
+/** Все JSON-файлы контента как текст — для поиска ссылок на медиа. */
+async function readAllContent(client, config) {
+  const { dataDir } = config.github;
+  const texts = [];
+
+  for (const [name, schema] of Object.entries(config.collections ?? {})) {
+    if (schema.type === 'single') {
+      const file = await client.getTextFile(`${dataDir}/${name}.json`).catch(() => null);
+      if (file?.text) texts.push(file.text);
+      continue;
+    }
+    const entries = await client.listDir(`${dataDir}/${name}`).catch(() => []);
+    for (const entry of entries) {
+      if (entry.type !== 'file' || !entry.name.endsWith('.json')) continue;
+      const file = await client.getTextFile(entry.path).catch(() => null);
+      if (file?.text) texts.push(file.text);
+    }
+  }
+
+  return texts;
+}
+
+/**
+ * Просканировать медиатеку: какие файлы используются, какие — нет.
+ * Ничего не меняет в репозитории.
+ */
+export async function scanMedia({ client, config }) {
+  const { mediaDir, publicMediaUrl } = config.github;
+  if (!mediaDir) return { files: [], orphans: [], used: 0 };
+
+  const files = (await client.listDir(mediaDir).catch(() => [])).filter((e) => e.type === 'file');
+  const texts = await readAllContent(client, config);
+  const orphans = findOrphanedMedia(files, texts, { publicMediaUrl });
+
+  return { files, orphans, used: files.length - orphans.length };
+}
+
+/**
+ * Удалить неиспользуемые медиафайлы ОДНИМ коммитом.
+ * Автор (защищённая ветка) получает черновик-PR, как и при обычном сохранении.
+ */
+export async function cleanupMedia({ client, config, orphans, role = 'editor' }) {
+  const list = orphans ?? (await scanMedia({ client, config })).orphans;
+  if (!list.length) return { deleted: [], draft: false, message: 'Неиспользуемых файлов нет.' };
+
+  const files = list.map((file) => ({ path: file.path, content: null }));
+  const result = await write(client, {
+    files,
+    role,
+    message: `cms: очистка медиатеки (−${files.length})`,
+    title: `Очистка медиатеки: ${files.length} файл(ов)`
+  });
+
+  return {
+    ...result,
+    deleted: list.map((f) => f.name),
+    message: `${result.message} Удалено файлов: ${files.length}.`
+  };
 }

@@ -1,7 +1,20 @@
+/**
+ * github-svelte-cms — точка входа пакета.
+ *
+ *   import { GitCmsAdmin, cms, withBase, renderMarkdown } from 'github-svelte-cms';
+ *
+ * cms.initLoader(config) вызывается один раз в src/routes/+layout.js.
+ * Стили живут внутри .svelte-компонентов (scoped) — отдельный CSS-файл не нужен.
+ */
+
+/* --- GitHub REST ---------------------------------------------------- */
 export { GitHubClient, GitHubError, ROLE_LABELS, decodeBase64, encodeBase64, resolveRole } from './github.js';
+
+/* --- чтение контента ------------------------------------------------ */
 export {
   getCollection,
   getCollectionSlugs,
+  getConfig,
   getItem,
   initLoader,
   pickIndexFields,
@@ -12,20 +25,68 @@ export {
   resolveRepo,
   withBase
 } from './loader.js';
-export { escapeHtml, markdownToText, renderMarkdown } from './markdown.js';
-export { deleteItem, publishDraft, saveItem, saveSingle } from './actions.js';
-export { canEdit, canPublish, createClient, readStoredToken, storeToken } from './state.svelte.js';
-export { emptyValues, formatDate, slugify, validate } from './utils.js';
 
-// Компоненты
+/* --- markdown ------------------------------------------------------- */
+export { escapeHtml, markdownToText, renderMarkdown } from './markdown.js';
+
+/* --- запись контента ------------------------------------------------ */
+export { cleanupMedia, deleteItem, publishDraft, saveItem, saveSingle, scanMedia } from './actions.js';
+
+/* --- сессия --------------------------------------------------------- */
+export { canEdit, canPublish, createClient, readStoredToken, storeToken } from './state.svelte.js';
+
+/* --- утилиты -------------------------------------------------------- */
+export {
+  emptyValues,
+  findOrphanedMedia,
+  formatDate,
+  normalizeRecord,
+  safeFileName,
+  slugify,
+  sortByDateDesc,
+  validate
+} from './utils.js';
+
+/* --- компоненты ----------------------------------------------------- */
 export { default as GitCmsAdmin } from './components/GitCmsAdmin.svelte';
 export { default as CollectionList } from './components/CollectionList.svelte';
 export { default as FormBuilder } from './components/FormBuilder.svelte';
 export { default as LoginScreen } from './components/LoginScreen.svelte';
 export { default as MediaUploader } from './components/MediaUploader.svelte';
 
-// Единый объект с методами чтения:
-// cms.getItem / cms.getCollection / cms.getCollectionSlugs / cms.initLoader / cms.renderMarkdown
-import { getCollection, getCollectionSlugs, getItem, initLoader } from './loader.js';
-import { renderMarkdown } from './markdown.js';
-export const cms = { initLoader, getItem, getCollection, getCollectionSlugs, renderMarkdown };
+import { cleanupMedia, deleteItem, publishDraft, saveItem, saveSingle, scanMedia } from './actions.js';
+import { getCollection, getCollectionSlugs, getItem, initLoader, resolveRepo } from './loader.js';
+import { markdownToText, renderMarkdown } from './markdown.js';
+import { createClient, readStoredToken, storeToken } from './state.svelte.js';
+
+/**
+ * Короткий псевдоним для markdown → безопасный HTML.
+ * Возвращаемое значение помещается в {@html ...}: строка уже очищена DOMPurify.
+ */
+export const html = renderMarkdown;
+
+/**
+ * Единый объект для страниц:
+ *   cms.getItem / cms.getCollection / cms.getCollectionSlugs /
+ *   cms.initLoader / cms.renderMarkdown / cms.markdownToText /
+ *   cms.saveItem / cms.deleteItem / cms.scanMedia / cms.cleanupMedia /
+ *   cms.createClient / cms.readStoredToken / cms.storeToken / cms.resolveRepo
+ */
+export const cms = {
+  initLoader,
+  resolveRepo,
+  getItem,
+  getCollection,
+  getCollectionSlugs,
+  renderMarkdown,
+  markdownToText,
+  saveItem,
+  saveSingle,
+  deleteItem,
+  publishDraft,
+  scanMedia,
+  cleanupMedia,
+  createClient,
+  readStoredToken,
+  storeToken
+};

@@ -1,8 +1,7 @@
 <script>
   import { page } from '$app/state';
   import { base } from '$app/paths';
-  import { cms, renderMarkdown, withBase } from '$lib/git-cms/index.js';
-  import { formatDate } from '$lib/git-cms/utils.js';
+  import { cms, formatDate, renderMarkdown, withBase } from 'github-svelte-cms';
 
   let article = $state(null);
   let notFound = $state(false);

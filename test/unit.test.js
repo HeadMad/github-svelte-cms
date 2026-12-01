@@ -1,6 +1,13 @@
 // Проверка чистых функций CMS без сети.
 import { encodeBase64, decodeBase64, resolveRole } from '../src/lib/git-cms/github.js';
-import { slugify, validate, normalizeRecord, sortByDateDesc, safeFileName } from '../src/lib/git-cms/utils.js';
+import {
+  findOrphanedMedia,
+  slugify,
+  validate,
+  normalizeRecord,
+  sortByDateDesc,
+  safeFileName
+} from '../src/lib/git-cms/utils.js';
 
 let failed = 0;
 const eq = (name, got, want) => {
@@ -107,6 +114,45 @@ eq('md keeps image', md.renderMarkdown('![alt](/media/1.png)'), '<p><img src="/m
 eq('toText strips md', md.markdownToText('## Заголовок\n**текст** [ссылка](https://a.b)'), 'Заголовок текст ссылка');
 eq('toText limit', md.markdownToText('один два три четыре пять', 9), 'один два…');
 eq('escapeHtml', md.escapeHtml('<b>"x"</b>'), '&lt;b&gt;&quot;x&quot;&lt;/b&gt;');
+
+// Неиспользуемые медиафайлы (orphaned media)
+const mediaFiles = [
+  { name: 'cover.png', path: 'static/media/cover.png' },
+  { name: 'zabroshennoe.jpg', path: 'static/media/zabroshennoe.jpg' },
+  { name: 'кириллица.png', path: 'static/media/кириллица.png' }
+];
+const contentTexts = [
+  JSON.stringify({ title: 'A', cover: '/media/cover.png' }),
+  JSON.stringify({ title: 'B', body: '![img](/media/%D0%BA%D0%B8%D1%80%D0%B8%D0%BB%D0%BB%D0%B8%D1%86%D0%B0.png)' })
+];
+eq(
+  'orphan media: найден только неиспользуемый файл',
+  findOrphanedMedia(mediaFiles, contentTexts).map((f) => f.name),
+  ['zabroshennoe.jpg']
+);
+eq(
+  'orphan media: вложенный путь в JSON',
+  findOrphanedMedia(
+    [{ name: 'a.png' }, { name: 'b.png' }],
+    ['{"cover":"https://cdn.example/media/a.png?w=800"}']
+  ).map((f) => f.name),
+  ['b.png']
+);
+eq(
+  'orphan media: пустая медиатека',
+  findOrphanedMedia([], ['{"a":1}']),
+  []
+);
+eq(
+  'orphan media: ссылки нет вообще',
+  findOrphanedMedia([{ name: 'x.webp' }], ['{"title":"без картинок"}']).map((f) => f.name),
+  ['x.webp']
+);
+eq(
+  'orphan media: своя папка медиа',
+  findOrphanedMedia([{ name: 'p.png' }], ['{"img":"/uploads/p.png"}'], { publicMediaUrl: '/uploads' }),
+  []
+);
 
 console.log(failed === 0 ? '\nВСЕ ПРОВЕРКИ ПРОЙДЕНЫ' : `\nПРОВАЛЕНО: ${failed}`);
 process.exit(failed === 0 ? 0 : 1);

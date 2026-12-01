@@ -1,5 +1,5 @@
 <script>
-  import { publishDraft, deleteItem, saveItem, saveSingle } from '../actions.js';
+  import { cleanupMedia, publishDraft, deleteItem, saveItem, saveSingle, scanMedia } from '../actions.js';
   import { ROLE_LABELS } from '../github.js';
   import { canEdit } from '../state.svelte.js';
   import { createClient, readStoredToken, storeToken } from '../state.svelte.js';
@@ -224,6 +224,26 @@
     }
   }
 
+  /** Медиатека: показать неиспользуемые файлы и удалить их одним коммитом. */
+  async function cleanOrphans() {
+    try {
+      notify('Сканируем медиатеку…');
+      const { orphans } = await scanMedia({ client, config });
+      if (!orphans.length) {
+        notify('Неиспользуемых медиафайлов нет.');
+        return;
+      }
+      const preview = orphans.slice(0, 8).map((f) => f.name).join('\n');
+      const more = orphans.length > 8 ? `\n…и ещё ${orphans.length - 8}` : '';
+      if (!confirm(`Удалить ${orphans.length} неиспользуемых файл(ов) из ${config.github.mediaDir}?\n\n${preview}${more}`)) return;
+
+      const result = await cleanupMedia({ client, config, orphans, role });
+      notify(result.message, { prUrl: result.prUrl });
+    } catch (e) {
+      notify(e?.message ?? 'Не удалось очистить медиатеку', { type: 'error' });
+    }
+  }
+
   async function publishNow() {
     try {
       await client.dispatchWorkflow(config.github.deployWorkflow, config.github.branch);
@@ -294,8 +314,15 @@
             <button class="gc-primary" type="button" onclick={save} disabled={saving}>
               {saving ? 'Сохраняем…' : 'Сохранить'}
             </button>
-          {:else if config.github.deployWorkflow && (role === 'admin' || role === 'editor')}
-            <button class="gc-ghost" type="button" onclick={publishNow}>Опубликовать сейчас</button>
+          {:else}
+            {#if config.github.mediaDir && (role === 'admin' || role === 'editor')}
+              <button class="gc-ghost" type="button" onclick={cleanOrphans} title="Найти файлы, на которые нет ссылок в JSON">
+                Очистить медиа
+              </button>
+            {/if}
+            {#if config.github.deployWorkflow && (role === 'admin' || role === 'editor')}
+              <button class="gc-ghost" type="button" onclick={publishNow}>Опубликовать сейчас</button>
+            {/if}
           {/if}
         </div>
       </header>

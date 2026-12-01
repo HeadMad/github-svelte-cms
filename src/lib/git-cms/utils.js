@@ -107,3 +107,30 @@ export function formatDate(value) {
   if (Number.isNaN(d.getTime())) return String(value);
   return d.toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' });
 }
+
+/**
+ * Найти неиспользуемые медиафайлы (orphaned media).
+ *
+ * @param {Array<{name: string, path?: string}>} files — содержимое mediaDir из GitHub API
+ * @param {string[]} sources — тексты всех JSON-файлов коллекций (как они лежат в репозитории)
+ * @param {{ publicMediaUrl?: string }} [opts]
+ * @returns {Array<{name: string, path?: string}>} файлы, на которые нет ни одной ссылки
+ *
+ * Сравнение идёт по имени файла: в JSON картинка записана как `/media/photo.png`,
+ * поэтому достаточно подстроки. Дополнительно проверяем percent-encoding —
+ * кириллицу в URL браузер кодирует, и имя в JSON может отличаться от имени в git.
+ */
+export function findOrphanedMedia(files, sources, { publicMediaUrl = '/media' } = {}) {
+  const haystack = (Array.isArray(sources) ? sources : []).join('\n');
+  const list = Array.isArray(files) ? files : [];
+
+  return list.filter((file) => {
+    const name = typeof file === 'string' ? file : file?.name;
+    if (!name) return false;
+    const variants = new Set([name, encodeURIComponent(name), `${publicMediaUrl}/${name}`]);
+    for (const variant of variants) {
+      if (haystack.includes(variant)) return false;
+    }
+    return true;
+  });
+}

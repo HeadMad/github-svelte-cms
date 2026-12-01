@@ -1,5 +1,5 @@
 import { error } from '@sveltejs/kit';
-import { cms, getCollectionSlugs } from '$lib/git-cms/index.js';
+import { cms, getCollectionSlugs } from 'github-svelte-cms';
 
 export const prerender = true;
 

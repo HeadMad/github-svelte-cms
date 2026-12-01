@@ -1,6 +1,6 @@
 <script>
   import { base } from '$app/paths';
-  import { formatDate } from '$lib/git-cms/utils.js';
+  import { formatDate } from 'github-svelte-cms';
 
   let { data } = $props();
 

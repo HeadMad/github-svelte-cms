@@ -7,6 +7,6 @@ export const trailingSlash = 'always';
 // Один раз на всё приложение: модульный код layout выполняется и при сборке,
 // и при старте в браузере. Страницам больше не нужен cms.initLoader(config).
 import config from '$lib/cms-config.js';
-import { initLoader } from '$lib/git-cms/loader.js';
+import { initLoader } from 'github-svelte-cms';
 
 initLoader(config);

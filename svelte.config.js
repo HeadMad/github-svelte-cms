@@ -18,7 +18,11 @@ const config = {
     adapter: adapter({
       pages: 'build',
       assets: 'build',
-      fallback: undefined,
+      // SPA-оболочка для GitHub Pages. Все наши страницы пререндерены в <path>/index.html,
+      // поэтому 404.html нужен только для адресов без завершающего слэша (/admin, /article)
+      // и для опечаток в URL: Pages отдаёт этот файл, клиентский роутер SvelteKit
+      // дорисовывает нужную страницу (или +error.svelte) без перезагрузки.
+      fallback: '404.html',
       precompress: false,
       strict: true
     })

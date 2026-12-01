@@ -12,15 +12,27 @@
  * workflow деплоя не закончился (1–2 минуты), нового JSON на сайте физически
  * нет и запрос вернёт 404. Тогда (и всегда при `fresh: true`) читаем напрямую
  * из репозитория — свежий коммит виден через 2–5 секунд.
+ *
+ * Все функции чтения принимают `{ fetch, fresh, signal }`:
+ *   fetch  — обязательно передавайте fetch из load({ fetch }), иначе SvelteKit
+ *            предупреждает о глобальном fetch при пререндере;
+ *   fresh  — true: читать сразу из репозитория, минуя артефакт Pages;
+ *   signal — AbortSignal для отмены запроса.
  */
 
 import { base } from '$app/paths';
 
 let _config = null;
 
+/** Инициализация загрузчика. Вызывается один раз — в корневом +layout.js. */
 export function initLoader(config) {
   if (config) _config = config;
   return _config;
+}
+
+/** Текущий конфиг (или ошибка с подсказкой, если initLoader не вызывали). */
+export function getConfig() {
+  return cfg();
 }
 
 function cfg() {
@@ -57,11 +69,14 @@ export function resolveRepo(config = cfg()) {
   }
 
   if ((!owner || !repo) && !isServer) {
-    const host = window.location.hostname;
-    // <owner>.github.io — владелец из поддомена, репозиторий из первого сегмента пути
-    if (!owner && host.endsWith('.github.io')) owner = host.slice(0, -'.github.io'.length);
+    const { hostname, pathname } = window.location;
+
+    // <owner>.github.io — владелец из поддомена, репозиторий из первого сегмента пути.
+    // На кастомном домене владельца взять неоткуда, но имя репозитория
+    // обычно совпадает с первым сегментом пути.
+    if (!owner && hostname.endsWith('.github.io')) owner = hostname.slice(0, -'.github.io'.length);
     if (!repo) {
-      const first = window.location.pathname.split('/').filter(Boolean)[0];
+      const first = pathname.split('/').filter(Boolean)[0];
       if (first && !first.includes('.')) repo = first;
     }
   }
@@ -82,7 +97,7 @@ function publicDataDir() {
 }
 
 /** Путь в репозитории (static/data/...) — как он лежит в git. */
-function repoDataDir() {
+export function repoDataDir() {
   return githubCfg().dataDir.replace(/\/$/, '');
 }
 
@@ -96,6 +111,7 @@ export function withBase(url) {
   return `${base}${url}`;
 }
 
+/** Публичный адрес файла данных на сайте (артефакт Pages). */
 export function publicUrl(relative) {
   const dir = publicDataDir();
   return `${base}/${dir ? dir + '/' : ''}${String(relative).replace(/^\//, '')}`;
@@ -120,10 +136,19 @@ function pickFetch(opts) {
   throw new Error('Git CMS: fetch недоступен в этом окружении');
 }
 
+/** Опции могут прийти вторым или третьим аргументом: getItem('settings', { fetch }). */
+function normalizeOpts(a, b) {
+  if (a && typeof a === 'object') return a;
+  return b ?? {};
+}
+
 async function readJsonFromRepo(relative, opts) {
   const url = rawUrl(relative, opts?.config);
   try {
-    const res = await pickFetch(opts)(`${url}?t=${Date.now()}`, { cache: 'no-store' });
+    const res = await pickFetch(opts)(`${url}?t=${Date.now()}`, {
+      cache: 'no-store',
+      signal: opts?.signal
+    });
     if (!res.ok) return null;
     return await res.json();
   } catch {
@@ -135,16 +160,14 @@ async function readJsonFromRepo(relative, opts) {
  * Прочитать JSON. Возвращает null, если файла нет.
  *
  * @param {string} relative — 'blog/first-post.json'
- * @param {{ fetch?: typeof fetch, fresh?: boolean, config?: object }} [opts]
- *   fetch — обязательно передавайте fetch из load(), иначе SvelteKit ругается
- *   на глобальный fetch при пререндере;
- *   fresh — читать напрямую из репозитория, игнорируя артефакт Pages.
+ * @param {{ fetch?: typeof fetch, fresh?: boolean, signal?: AbortSignal, config?: object }} [opts]
  */
 export async function readJson(relative, opts = {}) {
   const { fresh = false } = opts;
   const { dataDir } = cfg().github;
   const full = `${dataDir}/${String(relative).replace(/^\//, '')}`;
 
+  // 1. сервер (prerender): файл с диска — это и есть источник истины
   if (isServer) {
     const { readFile } = await import('node:fs/promises');
     const { join } = await import('node:path');
@@ -155,27 +178,38 @@ export async function readJson(relative, opts = {}) {
     }
   }
 
-  // 1. артефакт сайта — быстрый и кэшируемый
+  // 2. браузер: артефакт Pages, кроме режима fresh
   if (!fresh) {
     const url = publicUrl(relative);
     try {
-      const res = await pickFetch(opts)(url, { cache: 'no-store' });
+      const res = await pickFetch(opts)(url, { cache: 'no-store', signal: opts?.signal });
       if (res.ok) return await res.json();
       if (res.status !== 404) return null;
-    } catch {
+    } catch (e) {
+      if (e?.name === 'AbortError') return null;
       /* сеть отвалилась — пробуем репозиторий */
     }
   }
 
-  // 2. репозиторий — свежие данные, работает во время сборки Pages
+  // 3. репозиторий — свежие данные, работает во время сборки Pages
   return readJsonFromRepo(relative, opts);
 }
 
-/** Одна запись: blog/first-post.json (single → settings.json) */
-export async function getItem(collection, slug, opts) {
+/**
+ * Одна запись: blog/first-post.json (single → settings.json).
+ *
+ * getItem('blog', 'slug', { fetch })
+ * getItem('settings', { fetch })          // для type: 'single'
+ */
+export async function getItem(collection, slug, maybeOpts) {
   const schema = cfg().collections[collection];
   if (!schema) throw new Error(`Коллекция «${collection}» не описана в cms.config.js`);
+
+  const opts = normalizeOpts(slug, maybeOpts);
   if (schema.type === 'single') return readJson(`${collection}.json`, opts);
+  if (!slug || typeof slug !== 'string') {
+    throw new Error(`Для коллекции «${collection}» нужен slug: cms.getItem('${collection}', 'slug')`);
+  }
   return readJson(`${collection}/${slug}.json`, opts);
 }
 
@@ -183,7 +217,7 @@ export async function getItem(collection, slug, opts) {
  * Список записей. Для folder берём index.json — он содержит только
  * indexFields и не требует загрузки каждой статьи.
  */
-export async function getCollection(collection, opts) {
+export async function getCollection(collection, opts = {}) {
   const schema = cfg().collections[collection];
   if (!schema) throw new Error(`Коллекция «${collection}» не описана в cms.config.js`);
   if (schema.type === 'single') return readJson(`${collection}.json`, opts);
@@ -206,7 +240,7 @@ export async function getCollection(collection, opts) {
 }
 
 /** Слаги всех записей — для prerender entries. */
-export async function getCollectionSlugs(collection, opts) {
+export async function getCollectionSlugs(collection, opts = {}) {
   const items = await getCollection(collection, opts);
   return items.map((i) => i.slug).filter(Boolean);
 }
@@ -219,5 +253,3 @@ export function pickIndexFields(item, indexFields = []) {
   }
   return out;
 }
-
-export { repoDataDir };

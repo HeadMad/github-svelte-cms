@@ -147,8 +147,29 @@ export class GitHubClient {
    * Записать несколько файлов одним коммитом.
    * files: [{ path, content: string | Uint8Array | null }]  (null = удалить)
    * Промежуточных состояний нет: если упадёт любой шаг, ветка не изменится.
+   *
+   * Стоит 1 + N(blobs) + 3 REST-запроса: сохранение статьи с 0–2 картинками
+   * укладывается в 6–8 вызовов при лимите 5000/час.
+   * Принимает массив файлов ИЛИ функцию-builder `() => files | Promise<files>`.
+   * Builder нужен, когда содержимое зависит от текущего состояния ветки (например,
+   * index.json): при конфликте ref (ветку успел обновить кто-то другой) делается
+   * один повтор, и builder вызывается заново — файлы пересобираются от актуального head,
+   * а не переиспользуются устаревшие значения (иначе чужие записи в index.json были бы потеряны).
    */
-  async commitFiles(files, message, targetBranch = this.branch) {
+  async commitFiles(filesOrBuilder, message, targetBranch = this.branch) {
+    for (let attempt = 0; ; attempt++) {
+      const files =
+        typeof filesOrBuilder === 'function' ? await filesOrBuilder() : filesOrBuilder;
+      try {
+        return await this.#commitFilesOnce(files, message, targetBranch);
+      } catch (e) {
+        if (attempt === 0 && (e.status === 409 || e.status === 422)) continue;
+        throw e;
+      }
+    }
+  }
+
+  async #commitFilesOnce(files, message, targetBranch) {
     const headSha = await this.getHeadSha(targetBranch);
     const head = await this.request(`${this.repoPath}/git/commits/${headSha}`);
     const baseTree = head.tree.sha;
@@ -251,7 +272,7 @@ export class GitHubClient {
 
 export function resolveRole(permissions, isProtected) {
   if (!permissions || (!permissions.pull && !permissions.push && !permissions.admin)) return 'none';
-  if (permissions.admin) return isProtected ? 'admin' : 'admin';
+  if (permissions.admin) return 'admin';
   if (permissions.push) return isProtected ? 'author' : 'editor';
   if (permissions.pull) return 'viewer';
   return 'none';
