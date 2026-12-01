@@ -1,5 +1,18 @@
 [
   {
+    "slug": "o-jizni",
+    "title": "О жизни",
+    "date": "2026-12-01",
+    "excerpt": "А это просто вводные данные",
+    "cover": "/media/mx3y8k48-photo-2021-12-30-01-13-15.jpg",
+    "author": "HeadMad",
+    "tags": [
+      "блог",
+      "HeadMad"
+    ],
+    "featured": true
+  },
+  {
     "slug": "kak-eto-rabotaet",
     "title": "Как это работает",
     "date": "2026-11-30",
