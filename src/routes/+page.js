@@ -1,12 +1,14 @@
 import { cms } from '$lib/git-cms/index.js';
-import config from '../../cms.config.js';
-
-cms.initLoader(config);
 
 export const prerender = true;
 
-export async function load() {
-  const [settings, posts] = await Promise.all([cms.getItem('settings'), cms.getCollection('blog')]);
+// fetch из load() обязателен: глобальный fetch SvelteKit не умеет
+// отслеживать и ругается предупреждением при пререндере.
+export async function load({ fetch }) {
+  const [settings, posts] = await Promise.all([
+    cms.getItem('settings', { fetch }),
+    cms.getCollection('blog', { fetch })
+  ]);
 
   const items = (posts ?? [])
     .slice()

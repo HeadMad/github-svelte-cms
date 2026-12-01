@@ -6,9 +6,13 @@ export {
   initLoader,
   pickIndexFields,
   publicUrl,
+  rawUrl,
   readJson,
+  repoDataDir,
+  resolveRepo,
   withBase
 } from './loader.js';
+export { escapeHtml, markdownToText, renderMarkdown } from './markdown.js';
 export { deleteItem, publishDraft, saveItem, saveSingle } from './actions.js';
 export { canEdit, canPublish, createClient, readStoredToken, storeToken } from './state.svelte.js';
 export { emptyValues, formatDate, slugify, validate } from './utils.js';
@@ -20,6 +24,8 @@ export { default as FormBuilder } from './components/FormBuilder.svelte';
 export { default as LoginScreen } from './components/LoginScreen.svelte';
 export { default as MediaUploader } from './components/MediaUploader.svelte';
 
-// Единый объект с методами чтения: cms.getItem / cms.getCollection / cms.initLoader
+// Единый объект с методами чтения:
+// cms.getItem / cms.getCollection / cms.getCollectionSlugs / cms.initLoader / cms.renderMarkdown
 import { getCollection, getCollectionSlugs, getItem, initLoader } from './loader.js';
-export const cms = { initLoader, getItem, getCollection, getCollectionSlugs };
+import { renderMarkdown } from './markdown.js';
+export const cms = { initLoader, getItem, getCollection, getCollectionSlugs, renderMarkdown };

@@ -311,22 +311,95 @@ export const ssr = false;
 
 ### Рендер Markdown
 
-Демо выводит текст как есть. Чтобы включить разметку:
+Ничего доустанавливать не нужно: `marked` и санитайзер уже в зависимостях пакета, всё лежит в
+`src/lib/git-cms/markdown.js`.
 
-```bash
-npm i marked
-```
+В Svelte-компоненте:
 
 ```svelte
 <script>
-  import { marked } from 'marked';
+  import { html, markdownToText } from '$lib/git-cms/index.js';
 </script>
 
-{@html marked.parse(article.content)}
+<svelte:head>
+  <title>{markdownToText(article.title, 60)}</title>
+</svelte:head>
+
+<div class="body">{@html html(article.content)}</div>
 ```
 
-`{@html}` безопасен только для контента, который пишут доверенные авторы:
-Markdown позволяет вставлять HTML. Для недоверенных авторов добавьте санитайзер (DOMPurify).
+Вне компонента (например, в `+page.js` для мета-тегов):
+
+```js
+import { renderMarkdown } from '$lib/git-cms/index.js';
+const cleaned = renderMarkdown(article.content);
+```
+
+#### Почему `html()`, а не `{@html marked.parse(...)}`
+
+`marked` пропускает сырой HTML из markdown-файла. Один автор с ролью `author` может случайно
+(или намеренно) вставить `<img src=x onerror=...>` — и это выполнится у всех читателей.
+`html()` вызывает `marked` и сразу прогоняет результат через DOMPurify, а на сервере
+(prerender/SSR) — через `isomorphic-dompurify`, так что очистка одинаковая в браузере и в сборке.
+
+Результат тестов на типовых payload'ах (`test/unit.test.js`):
+
+| Payload | На выходе |
+|---|---|
+| `<script>alert(1)</script>` | тег вырезан |
+| `<img src=x onerror="alert(1)">` | `<img src="x">` |
+| `<p onclick="...">` | атрибут удалён |
+| `[x](javascript:alert(1))` | ссылка вырезана |
+| `[x](data:text/html;base64,...)` | ссылка вырезана |
+| `<iframe>`, `<style>`, `<svg onload>` | теги вырезаны |
+
+Разрешено: заголовки, абзацы, списки, таблицы, `code`/`pre`, `blockquote`, `strong`/`em`,
+ссылки `http(s)`/`mailto`/относительные, картинки `http(s)`/относительные.
+
+#### Свой allowlist
+
+```js
+import { renderMarkdown } from '$lib/git-cms/index.js';
+
+// разрешить встраивание видео с одного домена
+const cleaned = renderMarkdown(article.content, {
+  allowedTags: ['iframe'],
+  allowedAttributes: { iframe: ['src', 'allowfullscreen', 'width', 'height'] },
+  allowedIframeHostnames: ['www.youtube-nocookie.com']
+});
+```
+
+Полный набор опций — стандартный конфиг DOMPurify (`ADD_TAGS`, `FORBID_TAGS`, `ALLOWED_ATTR` и т. д.).
+
+#### Плоский текст
+
+`markdownToText(md, limit)` убирает разметку и обрезает по границе слова с многоточием —
+для `<title>`, `meta description`, превью в списках:
+
+```js
+markdownToText('## Заголовок\n**текст** [ссылка](https://a.b)'); // 'Заголовок текст ссылка'
+markdownToText('один два три четыре пять', 9);                    // 'один два…'
+```
+
+#### Поле в админке
+
+Поле типа `markdown` — это textarea с панелью (жирный, курсив, заголовок, список, ссылка, код)
+и двумя вкладками: **Редактор** / **Предпросмотр**. Предпросмотр рендерится тем же `renderMarkdown`,
+поэтому показывает ровно то, что увидит читатель, — включая работу санитайзера.
+
+### Свежесть данных: `fresh` и фолбэк
+
+`readJson` сначала пробует артефакт из сборки, а при 404 (деплой ещё не доехал) идёт в
+`raw.githubusercontent.com`. Для страниц, которые должны показывать правку сразу, есть `fresh: true` —
+тогда сайт даже не запрашивается, данные берутся только из репозитория.
+
+```js
+const post = await cms.getItem('blog', slug, { fresh: true });
+```
+
+Демо-страница `/article/?slug=...` работает именно так. Отладочный переключатель
+`?fresh=0` возвращает обычный режим (сначала артефакт сайта, потом репозиторий) — удобно
+проверить, что фолбэк на 404 действительно срабатывает.
 
 ---
 

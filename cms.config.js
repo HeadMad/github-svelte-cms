@@ -4,6 +4,8 @@
  */
 export default {
   github: {
+    // owner и repo можно не указывать: на <owner>.github.io/<repo>/ они
+    // определяются из адреса страницы, в GitHub Actions — из GITHUB_REPOSITORY.
     owner: 'HeadMad',
     repo: 'github-svelte-cms',
     branch: 'main',

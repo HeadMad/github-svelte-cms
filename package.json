@@ -20,5 +20,9 @@
     "svelte-check": "^4.1.0",
     "typescript": "^5.7.0",
     "vite": "^6.0.0"
+  },
+  "dependencies": {
+    "isomorphic-dompurify": "^3.19.0",
+    "marked": "^18.4.0"
   }
 }

@@ -64,5 +64,49 @@ eq('role author', resolveRole({ push: true, pull: true }, true), 'author');
 eq('role viewer', resolveRole({ pull: true }, false), 'viewer');
 eq('role none', resolveRole({}, false), 'none');
 
+/* ----------------------- markdown: рендер и очистка ----------------------- */
+
+const md = await import('../src/lib/git-cms/markdown.js');
+
+// обычная разметка проходит
+eq('md h2', md.renderMarkdown('## Заголовок'), '<h2>Заголовок</h2>\n');
+eq('md bold', md.renderMarkdown('**жирный**'), '<p><strong>жирный</strong></p>\n');
+eq('md inline code', md.renderMarkdown('`cms.initLoader(config)`'), '<p><code>cms.initLoader(config)</code></p>\n');
+eq('md empty', md.renderMarkdown('   '), '');
+
+// XSS не проходит
+const attacks = {
+  script: '<script>alert(1)</script>',
+  onerror: '<img src=x onerror="alert(1)">',
+  ontag: '<p onclick="steal()">click</p>',
+  jsHref: '[x](javascript:alert(1))',
+  dataHref: '[x](data:text/html;base64,PHNjcmlwdD4=)',
+  iframe: '<iframe src="https://evil.example"></iframe>',
+  style: '<style>body{display:none}</style>',
+  svgOnload: '<svg onload="alert(1)"></svg>'
+};
+for (const [name, payload] of Object.entries(attacks)) {
+  const html = md.renderMarkdown(payload).toLowerCase();
+  const bad =
+    html.includes('<script') ||
+    html.includes('javascript:') ||
+    html.includes('data:text/html') ||
+    html.includes('onerror') ||
+    html.includes('onload') ||
+    html.includes('onclick') ||
+    html.includes('<iframe') ||
+    html.includes('<style');
+  eq(`md strips ${name}`, bad, false);
+}
+
+// ссылки и картинки разрешены
+eq('md keeps https link', md.renderMarkdown('[сайт](https://example.com)'), '<p><a href="https://example.com">сайт</a></p>\n');
+eq('md keeps image', md.renderMarkdown('![alt](/media/1.png)'), '<p><img src="/media/1.png" alt="alt"></p>\n');
+
+// markdownToText — плоский текст для <title> и meta
+eq('toText strips md', md.markdownToText('## Заголовок\n**текст** [ссылка](https://a.b)'), 'Заголовок текст ссылка');
+eq('toText limit', md.markdownToText('один два три четыре пять', 9), 'один два…');
+eq('escapeHtml', md.escapeHtml('<b>"x"</b>'), '&lt;b&gt;&quot;x&quot;&lt;/b&gt;');
+
 console.log(failed === 0 ? '\nВСЕ ПРОВЕРКИ ПРОЙДЕНЫ' : `\nПРОВАЛЕНО: ${failed}`);
 process.exit(failed === 0 ? 0 : 1);

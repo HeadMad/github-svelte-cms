@@ -32,6 +32,7 @@ static/data/
 |---|---|
 | Схема вместо кода | Коллекции и поля описываются в `cms.config.js`, админка строится сама |
 | 9 типов полей | text, textarea, markdown, number, date, boolean, select, tags, image |
+| Markdown из коробки | Поле `markdown` = редактор + вкладка «Предпросмотр»; на сайте — `cms.html()`, HTML чистится DOMPurify |
 | Атомарная запись | Git Data API: все файлы в одном коммите, полузаписанных состояний не бывает |
 | Роли по правам токена | admin, editor, author (черновик + PR), viewer |
 | Без пересборки | Загрузчик читает JSON в браузере с cache-busting: правка видна сразу |
@@ -48,11 +49,12 @@ src/lib/git-cms/
 ├── actions.js                    Сохранение/удаление: сборка файлов и коммита
 ├── loader.js                     Чтение данных: node:fs при сборке, fetch в браузере
 ├── state.svelte.js               Токен в localStorage, роли
+├── markdown.js                   Рендер markdown + санитайзер (marked, DOMPurify)
 ├── utils.js                      Слаги, валидация, нормализация записи
 └── components/
     ├── GitCmsAdmin.svelte        Оболочка админки
     ├── CollectionList.svelte     Список записей
-    ├── FormBuilder.svelte        Форма по схеме
+    ├── FormBuilder.svelte        Форма по схеме (markdown: панель + предпросмотр)
     ├── MediaUploader.svelte      Загрузка картинок (drag&drop, 5 МБ)
     └── LoginScreen.svelte        Вход по токену
 src/routes/
@@ -98,8 +100,8 @@ Fine-grained token на один репозиторий:
 - Картинки — до 5 МБ, они попадают в git (история растёт).
 - Путь к данным должен существовать в репозитории: первый коммит делает админка,
   но `static/data/blog/index.json` лучше создать заранее.
-- Markdown в демо выводится как текст. Для рендера подключите `marked`
-  и замените `{article.content}` на `{@html marked.parse(article.content)}`.
+- Sanitizer режет только опасное: `<script>`, `on*`-атрибуты, `javascript:`/`data:text/html` в ссылках.
+  Разрешённая разметка (заголовки, списки, таблицы, код, ссылки, картинки) проходит без изменений.
 
 ## Лицензия
 

@@ -3,6 +3,7 @@
   import { ROLE_LABELS } from '../github.js';
   import { canEdit } from '../state.svelte.js';
   import { createClient, readStoredToken, storeToken } from '../state.svelte.js';
+  import { untrack } from 'svelte';
   import { emptyValues, validate } from '../utils.js';
   import CollectionList from './CollectionList.svelte';
   import FormBuilder from './FormBuilder.svelte';
@@ -17,7 +18,7 @@
   let booting = $state(true);
   let authError = $state('');
 
-  let activeName = $state(Object.keys(config.collections)[0]);
+  let activeName = $state(untrack(() => Object.keys(config.collections)[0]));
   let mode = $state('list'); // list | edit
   let items = $state([]);
   let loadingList = $state(false);

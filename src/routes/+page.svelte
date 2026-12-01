@@ -19,8 +19,8 @@
     <h1>{settings.siteName ?? 'Git CMS'}</h1>
     <p class="lead">{settings.siteDescription ?? 'Сайт на SvelteKit, контент которого живёт в git.'}</p>
     <p class="actions">
-      <a class="btn" href="{base}/blog">Все статьи ({data.total})</a>
-      <a class="btn ghost" href="{base}/admin">Админка</a>
+      <a class="btn" href="{base}/blog/">Все статьи ({data.total})</a>
+      <a class="btn ghost" href="{base}/admin/">Админка</a>
     </p>
   </header>
 
@@ -29,7 +29,7 @@
     <ul class="cards">
       {#each featured as post (post.slug)}
         <li>
-          <a href="{base}/blog/{post.slug}">
+          <a href="{base}/blog/{post.slug}/">
             {#if post.cover}<img src={withBase(post.cover)} alt={post.title} />{/if}
             <h3>{post.title}</h3>
             {#if post.date}<time>{formatDate(post.date)}</time>{/if}

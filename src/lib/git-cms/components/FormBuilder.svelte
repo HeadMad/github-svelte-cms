@@ -1,4 +1,5 @@
 <script>
+  import { renderMarkdown } from '../markdown.js';
   import MediaUploader from './MediaUploader.svelte';
 
   let {
@@ -14,6 +15,11 @@
 
   // Черновики для поля tags: текст, который ещё не превращён в тег
   let tagDraft = $state({});
+
+  // Вкладка markdown-поля: 'write' | 'preview'
+  let mdView = $state({});
+  // Ссылки на textarea — нужны, чтобы вставить разметку в позицию курсора
+  let mdEl = {};
 
   function addTag(name, raw) {
     const tag = String(raw ?? '').trim().replace(/,$/, '');
@@ -36,6 +42,51 @@
       if (list.length) removeTag(name, list[list.length - 1]);
     }
   }
+
+  /** Обернуть выделение в маркдаун-разметку или вставить шаблон в курсор. */
+  function wrap(name, before, after = before, placeholder = 'текст') {
+    const el = mdEl[name];
+    if (!el || disabled) return;
+    const start = el.selectionStart ?? 0;
+    const end = el.selectionEnd ?? 0;
+    const current = String(values[name] ?? '');
+    const selected = current.slice(start, end) || placeholder;
+    values[name] = `${current.slice(0, start)}${before}${selected}${after}${current.slice(end)}`;
+    mdView[name] = 'write';
+    // возвращаем курсор/выделение после обновления значения
+    requestAnimationFrame(() => {
+      el.focus();
+      el.setSelectionRange(start + before.length, start + before.length + selected.length);
+    });
+  }
+
+  /** Заголовок ставится с начала строки. */
+  function heading(name, level) {
+    const el = mdEl[name];
+    if (!el || disabled) return;
+    const current = String(values[name] ?? '');
+    const start = el.selectionStart ?? 0;
+    const lineStart = current.lastIndexOf('\n', Math.max(start - 1, 0)) + 1;
+    const hashes = '#'.repeat(level) + ' ';
+    values[name] = `${current.slice(0, lineStart)}${hashes}${current.slice(lineStart)}`;
+    mdView[name] = 'write';
+    requestAnimationFrame(() => {
+      el.focus();
+      el.setSelectionRange(start + hashes.length, start + hashes.length);
+    });
+  }
+
+  const TOOLBAR = [
+    { title: 'Жирный', label: 'B', run: (n) => wrap(n, '**', '**') },
+    { title: 'Курсив', label: 'I', run: (n) => wrap(n, '_', '_') },
+    { title: 'Заголовок 2', label: 'H2', run: (n) => heading(n, 2) },
+    { title: 'Заголовок 3', label: 'H3', run: (n) => heading(n, 3) },
+    { title: 'Список', label: '••', run: (n) => wrap(n, '\n- ', '', 'пункт') },
+    { title: 'Ссылка', label: '🔗', run: (n) => wrap(n, '[', '](https://)') },
+    { title: 'Картинка', label: '🖼', run: (n) => wrap(n, '![', '](/media/file.png)') },
+    { title: 'Код', label: '</>', run: (n) => wrap(n, '`', '`', 'code') },
+    { title: 'Цитата', label: '»', run: (n) => wrap(n, '\n> ', '', 'цитата') }
+  ];
 </script>
 
 <div class="gc-fields">
@@ -66,12 +117,71 @@
           {#if field.required}<span class="gc-req" aria-hidden="true">*</span>{/if}
         </label>
 
-        {#if field.type === 'textarea' || field.type === 'markdown'}
+        {#if field.type === 'markdown'}
+          <div class="gc-md">
+            <div class="gc-md-bar">
+              <div class="gc-md-tools">
+                {#each TOOLBAR as btn (btn.title)}
+                  <button
+                    type="button"
+                    class="gc-md-btn"
+                    title={btn.title}
+                    aria-label={btn.title}
+                    onclick={() => btn.run(field.name)}
+                    {disabled}
+                  >
+                    {btn.label}
+                  </button>
+                {/each}
+              </div>
+              <div class="gc-md-tabs" role="tablist" aria-label="Режим редактора">
+                <button
+                  type="button"
+                  role="tab"
+                  class:active={(mdView[field.name] ?? 'write') === 'write'}
+                  aria-selected={(mdView[field.name] ?? 'write') === 'write'}
+                  onclick={() => (mdView[field.name] = 'write')}
+                >
+                  Редактор
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  class:active={mdView[field.name] === 'preview'}
+                  aria-selected={mdView[field.name] === 'preview'}
+                  onclick={() => (mdView[field.name] = 'preview')}
+                >
+                  Предпросмотр
+                </button>
+              </div>
+            </div>
+
+            {#if (mdView[field.name] ?? 'write') === 'write'}
+              <textarea
+                id={id}
+                class="gc-input gc-textarea mono"
+                rows={16}
+                bind:this={mdEl[field.name]}
+                bind:value={values[field.name]}
+                placeholder={field.placeholder ?? ''}
+                {disabled}
+              ></textarea>
+            {:else}
+              <div class="gc-md-preview">
+                {#if String(values[field.name] ?? '').trim()}
+                  <!-- renderMarkdown чистит HTML через DOMPurify, поэтому {@html} здесь безопасен -->
+                  {@html renderMarkdown(values[field.name] ?? '')}
+                {:else}
+                  <p class="gc-hint">Пока пусто — напишите что-нибудь в редакторе.</p>
+                {/if}
+              </div>
+            {/if}
+          </div>
+        {:else if field.type === 'textarea'}
           <textarea
             id={id}
             class="gc-input gc-textarea"
-            class:mono={field.type === 'markdown'}
-            rows={field.type === 'markdown' ? 16 : 3}
+            rows={3}
             bind:value={values[field.name]}
             placeholder={field.placeholder ?? ''}
             {disabled}
@@ -182,4 +292,67 @@
   }
   .gc-chip button { border: 0; background: none; cursor: pointer; color: inherit; font-size: 0.95rem; line-height: 1; padding: 0; }
   .gc-tag-input { border: 0; outline: none; font: inherit; font-size: 0.85rem; flex: 1; min-width: 8rem; padding: 0.2rem; background: transparent; }
+
+  /* markdown: панель, вкладки, предпросмотр */
+  .gc-md { display: flex; flex-direction: column; gap: 0.4rem; }
+  .gc-md-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+  }
+  .gc-md-tools { display: flex; gap: 0.2rem; flex-wrap: wrap; }
+  .gc-md-btn {
+    min-width: 1.9rem;
+    height: 1.9rem;
+    padding: 0 0.4rem;
+    border: 1px solid #e5e7eb;
+    background: #f9fafb;
+    color: #374151;
+    border-radius: 7px;
+    font: inherit;
+    font-size: 0.8rem;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .gc-md-btn:hover:not(:disabled) { background: #eef2ff; border-color: #c7d2fe; }
+  .gc-md-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+  .gc-md-tabs { display: flex; gap: 0.15rem; background: #f3f4f6; padding: 0.15rem; border-radius: 8px; }
+  .gc-md-tabs button {
+    border: 0;
+    background: none;
+    font: inherit;
+    font-size: 0.8rem;
+    color: #4b5563;
+    padding: 0.3rem 0.65rem;
+    border-radius: 6px;
+    cursor: pointer;
+  }
+  .gc-md-tabs button.active { background: #fff; color: #111827; font-weight: 600; box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08); }
+  .gc-md-preview {
+    min-height: 16rem;
+    padding: 0.75rem 0.9rem;
+    border: 1px dashed #d1d5db;
+    border-radius: 9px;
+    background: #fcfcfd;
+    font-size: 0.92rem;
+    line-height: 1.65;
+    overflow-wrap: anywhere;
+  }
+  .gc-md-preview :global(h1),
+  .gc-md-preview :global(h2),
+  .gc-md-preview :global(h3) { margin: 0.8rem 0 0.4rem; line-height: 1.25; }
+  .gc-md-preview :global(h1) { font-size: 1.25rem; }
+  .gc-md-preview :global(h2) { font-size: 1.1rem; }
+  .gc-md-preview :global(h3) { font-size: 1rem; }
+  .gc-md-preview :global(p) { margin: 0 0 0.6rem; }
+  .gc-md-preview :global(ul),
+  .gc-md-preview :global(ol) { margin: 0 0 0.6rem; padding-left: 1.3rem; }
+  .gc-md-preview :global(a) { color: #2563eb; }
+  .gc-md-preview :global(img) { max-width: 100%; height: auto; border-radius: 8px; }
+  .gc-md-preview :global(code) { background: #f3f4f6; padding: 0.1rem 0.3rem; border-radius: 4px; font-size: 0.9em; }
+  .gc-md-preview :global(pre) { background: #0f172a; color: #e2e8f0; padding: 0.75rem; border-radius: 8px; overflow-x: auto; }
+  .gc-md-preview :global(pre code) { background: none; padding: 0; color: inherit; }
+  .gc-md-preview :global(blockquote) { margin: 0 0 0.6rem; padding-left: 0.8rem; border-left: 3px solid #d1d5db; color: #4b5563; }
 </style>

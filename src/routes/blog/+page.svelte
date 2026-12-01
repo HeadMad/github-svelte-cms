@@ -16,12 +16,12 @@
   <h1>Блог</h1>
 
   {#if !posts.length}
-    <p class="muted">Здесь пока пусто. Добавьте первую статью в <a href="{base}/admin">админке</a>.</p>
+    <p class="muted">Здесь пока пусто. Добавьте первую статью в <a href="{base}/admin/">админке</a>.</p>
   {:else}
     <ul class="list">
       {#each posts as post (post.slug)}
         <li>
-          <a href="{base}/blog/{post.slug}">
+          <a href="{base}/blog/{post.slug}/">
             <h2>{post.title}</h2>
             <p class="meta">
               {#if post.date}<time>{formatDate(post.date)}</time>{/if}

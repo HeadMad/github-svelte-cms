@@ -1,6 +1,7 @@
 /** state.svelte.js — сессия админки (токен хранится только в localStorage браузера). */
 
 import { GitHubClient } from './github.js';
+import { resolveRepo } from './loader.js';
 
 const TOKEN_KEY = 'git-cms:token';
 
@@ -22,12 +23,8 @@ export function storeToken(token) {
 }
 
 export function createClient(config, token) {
-  return new GitHubClient({
-    token,
-    owner: config.github.owner,
-    repo: config.github.repo,
-    branch: config.github.branch
-  });
+  const { owner, repo, branch } = resolveRepo(config);
+  return new GitHubClient({ token, owner, repo, branch });
 }
 
 export const canEdit = (role) => role === 'admin' || role === 'editor' || role === 'author';

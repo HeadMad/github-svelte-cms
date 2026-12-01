@@ -1,12 +1,9 @@
 import { cms } from '$lib/git-cms/index.js';
-import config from '../../../cms.config.js';
-
-cms.initLoader(config);
 
 export const prerender = true;
 
-export async function load() {
-  const posts = await cms.getCollection('blog');
+export async function load({ fetch }) {
+  const posts = await cms.getCollection('blog', { fetch });
 
   const items = (posts ?? [])
     .slice()

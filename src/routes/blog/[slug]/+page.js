@@ -1,8 +1,5 @@
 import { error } from '@sveltejs/kit';
 import { cms, getCollectionSlugs } from '$lib/git-cms/index.js';
-import config from '../../../../cms.config.js';
-
-cms.initLoader(config);
 
 export const prerender = true;
 
@@ -12,8 +9,8 @@ export async function entries() {
   return slugs.map((slug) => ({ slug }));
 }
 
-export async function load({ params }) {
-  const post = await cms.getItem('blog', params.slug);
+export async function load({ params, fetch }) {
+  const post = await cms.getItem('blog', params.slug, { fetch });
 
   if (!post) {
     throw error(404, 'Статья не найдена');

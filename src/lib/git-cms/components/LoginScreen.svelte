@@ -1,12 +1,14 @@
 <script>
   import { ROLE_LABELS } from '../github.js';
   import { createClient, readStoredToken, storeToken } from '../state.svelte.js';
+  import { untrack } from 'svelte';
 
   let { config, onsuccess, initialError = '' } = $props();
 
   let token = $state(readStoredToken());
   let busy = $state(false);
-  let error = $state(initialError);
+  // untrack: initialError — только стартовое значение, дальше состоянием управляет error
+  let error = $state(untrack(() => initialError));
   let reveal = $state(false);
 
   async function submit(event) {
