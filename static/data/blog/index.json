@@ -1,5 +1,18 @@
 [
   {
+    "slug": "o-jizni",
+    "title": "О жизни",
+    "date": "2026-12-01",
+    "excerpt": "А это просто вводные данные",
+    "cover": "/media/mx3y8k48-photo-2021-12-30-01-13-15.jpg",
+    "author": "HeadMad",
+    "tags": [
+      "блог",
+      "HeadMad"
+    ],
+    "featured": true
+  },
+  {
     "slug": "video-po-chastyam",
     "title": "Видео по частям: HLS в статье",
     "date": "2026-12-01",
@@ -12,19 +25,6 @@
       "cms"
     ],
     "featured": false
-  },
-  {
-    "slug": "o-jizni",
-    "title": "О жизни",
-    "date": "2026-12-01",
-    "excerpt": "А это просто вводные данные",
-    "cover": "/media/mx3y8k48-photo-2021-12-30-01-13-15.jpg",
-    "author": "HeadMad",
-    "tags": [
-      "блог",
-      "HeadMad"
-    ],
-    "featured": true
   },
   {
     "slug": "kak-eto-rabotaet",
