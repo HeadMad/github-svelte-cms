@@ -28,6 +28,19 @@ export default {
         { name: 'author', label: 'Автор', type: 'text', required: true },
         { name: 'excerpt', label: 'Анонс', type: 'textarea', hint: '1–2 предложения для списка статей' },
         { name: 'cover', label: 'Обложка', type: 'image' },
+        {
+          name: 'gallery',
+          label: 'Фотографии',
+          type: 'gallery',
+          max: 12,
+          hint: 'Можно выбрать несколько файлов сразу. Первое фото автоматически станет обложкой, если обложка не задана.'
+        },
+        {
+          name: 'video',
+          label: 'Видео',
+          type: 'video',
+          hint: 'MP4/WebM до 24 МБ — играется нативно по Range. HLS-бандл — грузится сегментами и играет потоком. Ссылка — для больших файлов на CDN.'
+        },
         { name: 'tags', label: 'Теги', type: 'tags' },
         { name: 'featured', label: 'Показывать на главной', type: 'boolean' },
         { name: 'content', label: 'Текст (Markdown)', type: 'markdown', required: true }

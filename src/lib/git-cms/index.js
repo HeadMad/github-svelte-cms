@@ -26,6 +26,26 @@ export {
   withBase
 } from './loader.js';
 
+/* --- медиа ---------------------------------------------------------- */
+export {
+  PENDING_PREFIX,
+  VIDEO_CHUNK_BYTES,
+  VIDEO_SINGLE_LIMIT,
+  chunkName,
+  findUnresolvedPending,
+  formatBytes,
+  isPending,
+  parsePlaylist,
+  pendingId,
+  pendingSlot,
+  planChunks,
+  prepareImage,
+  readVideoMeta,
+  resolvePending,
+  segmentName,
+  videoKind
+} from './media.js';
+
 /* --- markdown ------------------------------------------------------- */
 export { escapeHtml, markdownToText, renderMarkdown } from './markdown.js';
 
@@ -38,9 +58,13 @@ export { canEdit, canPublish, createClient, readStoredToken, storeToken } from '
 /* --- утилиты -------------------------------------------------------- */
 export {
   emptyValues,
+  emptyVideo,
   findOrphanedMedia,
   formatDate,
+  isMediaEmpty,
+  normalizeGallery,
   normalizeRecord,
+  normalizeVideo,
   safeFileName,
   slugify,
   sortByDateDesc,
@@ -53,6 +77,12 @@ export { default as CollectionList } from './components/CollectionList.svelte';
 export { default as FormBuilder } from './components/FormBuilder.svelte';
 export { default as LoginScreen } from './components/LoginScreen.svelte';
 export { default as MediaUploader } from './components/MediaUploader.svelte';
+export { default as GalleryUploader } from './components/GalleryUploader.svelte';
+export { default as VideoField } from './components/VideoField.svelte';
+
+/* --- компоненты для сайта (не для админки) -------------------------- */
+export { default as MediaGallery } from './components/MediaGallery.svelte';
+export { default as VideoPlayer } from './components/VideoPlayer.svelte';
 
 import { cleanupMedia, deleteItem, publishDraft, saveItem, saveSingle, scanMedia } from './actions.js';
 import { getCollection, getCollectionSlugs, getItem, initLoader, resolveRepo } from './loader.js';

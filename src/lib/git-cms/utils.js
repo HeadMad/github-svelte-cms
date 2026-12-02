@@ -26,11 +26,75 @@ export function safeFileName(name) {
   return ext ? `${stem}.${ext}` : stem;
 }
 
+/**
+ * Привести значение поля `gallery` к массиву объектов.
+ *
+ * Допускается три вида записи (встречались и в ручных правках JSON):
+ *   "/media/a.jpg"                                — строка
+ *   { "src": "/media/a.jpg", "alt": "Подпись" }   — объект
+ *   [ ... ]                                       — уже массив
+ * Всё, что не содержит src, отбрасываем: пустой элемент ломает лайтбокс.
+ */
+export function normalizeGallery(value) {
+  const list = Array.isArray(value) ? value : value ? [value] : [];
+  const out = [];
+  for (const entry of list) {
+    if (!entry) continue;
+    const item = typeof entry === 'string' ? { src: entry } : { ...entry };
+    const src = String(item.src ?? '').trim();
+    if (!src) continue;
+    const clean = { src };
+    if (item.alt) clean.alt = String(item.alt).trim();
+    if (item.thumb) clean.thumb = String(item.thumb).trim();
+    if (Number(item.w) > 0) clean.w = Number(item.w);
+    if (Number(item.h) > 0) clean.h = Number(item.h);
+    out.push(clean);
+  }
+  return out;
+}
+
+/** Пустое значение поля `video`: src === '' означает «видео нет». */
+export function emptyVideo() {
+  return { src: '' };
+}
+
+/**
+ * Привести значение поля `video` к объекту.
+ *
+ * Строка трактуется как адрес файла — так видео можно прописать в JSON руками,
+ * не заводя структуру.
+ */
+export function normalizeVideo(value) {
+  const raw = typeof value === 'string' ? { src: value } : value ?? {};
+  const src = String(raw.src ?? '').trim();
+  if (!src) return emptyVideo();
+  const out = { src };
+  if (raw.type) out.type = String(raw.type);
+  if (raw.poster) out.poster = String(raw.poster).trim();
+  if (raw.title) out.title = String(raw.title).trim();
+  if (raw.caption) out.caption = String(raw.caption).trim();
+  if (Number(raw.duration) > 0) out.duration = Number(raw.duration);
+  if (Number(raw.width) > 0) out.width = Number(raw.width);
+  if (Number(raw.height) > 0) out.height = Number(raw.height);
+  if (Number(raw.bytes) > 0) out.bytes = Number(raw.bytes);
+  if (Number(raw.chunks) > 0) out.chunks = Number(raw.chunks);
+  return out;
+}
+
+/** Есть ли в значении поля реальное содержимое (для проверки обязательности). */
+export function isMediaEmpty(field, value) {
+  if (field.type === 'gallery') return !Array.isArray(value) || value.length === 0;
+  if (field.type === 'video') return !value || !String(value.src ?? '').trim();
+  return false;
+}
+
 export function emptyValues(schema) {
   const out = {};
   for (const field of schema.fields ?? []) {
     if (field.type === 'boolean') out[field.name] = false;
     else if (field.type === 'tags') out[field.name] = [];
+    else if (field.type === 'gallery') out[field.name] = [];
+    else if (field.type === 'video') out[field.name] = emptyVideo();
     else if (field.type === 'number') out[field.name] = '';
     else out[field.name] = '';
   }
@@ -50,6 +114,11 @@ export function validate(schema, values) {
 
     if (field.required && empty) {
       errors[field.name] = 'Обязательное поле';
+      continue;
+    }
+    // gallery/video — это массив и объект, проверка на '' их не ловит
+    if ((field.type === 'gallery' || field.type === 'video') && isMediaEmpty(field, value)) {
+      if (field.required) errors[field.name] = 'Обязательное поле';
       continue;
     }
     if (field.type === 'number' && !empty && Number.isNaN(Number(value))) {
@@ -80,6 +149,10 @@ export function normalizeRecord(schema, values, original = {}) {
       value = Boolean(value);
     } else if (field.type === 'tags') {
       value = Array.isArray(value) ? value.filter(Boolean) : [];
+    } else if (field.type === 'gallery') {
+      value = normalizeGallery(value);
+    } else if (field.type === 'video') {
+      value = normalizeVideo(value);
     } else if (typeof value === 'string') {
       value = value.trim();
     } else {

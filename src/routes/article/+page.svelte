@@ -42,6 +42,8 @@
 
   const cover = $derived(article?.cover ? withBase(article.cover) : '');
   const body = $derived(renderMarkdown(article?.content ?? ''));
+  const gallery = $derived(Array.isArray(article?.gallery) ? article.gallery.filter((i) => i?.src) : []);
+  const video = $derived(article?.video?.src ? article.video : null);
 </script>
 
 <svelte:head>
@@ -69,6 +71,20 @@
     </p>
     {#if cover}<img class="cover" src={cover} alt={article.title} />{/if}
     <div class="body">{@html body}</div>
+
+    {#if gallery.length}
+      <section class="media">
+        <h2>Фотографии</h2>
+        <MediaGallery items={gallery} columns={3} />
+      </section>
+    {/if}
+
+    {#if video}
+      <section class="media">
+        <h2>Видео</h2>
+        <VideoPlayer {video} caption={video.caption ?? ''} />
+      </section>
+    {/if}
   {/if}
 </article>
 
@@ -78,6 +94,9 @@
   .meta { display: flex; gap: 0.75rem; color: #6b7280; font-size: 0.9rem; margin: 0 0 1.5rem; }
   .cover { width: 100%; border-radius: 12px; margin-bottom: 1.5rem; }
   .muted { color: #6b7280; }
+
+  .media { margin-top: 2.5rem; }
+  .media h2 { margin: 0 0 0.75rem; font-size: 1.15rem; letter-spacing: -0.01em; }
 
   .body { line-height: 1.75; font-size: 1.05rem; }
   .body :global(h2) { margin: 2rem 0 0.5rem; font-size: 1.35rem; }

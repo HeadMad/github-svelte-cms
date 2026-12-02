@@ -1,11 +1,13 @@
 <script>
   import { base } from '$app/paths';
-  import { formatDate, renderMarkdown, withBase } from 'github-svelte-cms';
+  import { MediaGallery, VideoPlayer, formatDate, renderMarkdown, withBase } from 'github-svelte-cms';
 
   let { data } = $props();
 
   const post = $derived(data.post);
   const cover = $derived(post?.cover ? withBase(post.cover) : '');
+  const gallery = $derived(Array.isArray(post?.gallery) ? post.gallery : []);
+  const video = $derived(post?.video?.src ? post.video : null);
   // renderMarkdown чистит HTML через DOMPurify: {@html} без этого — XSS.
   const body = $derived(renderMarkdown(post?.content ?? ''));
 </script>
@@ -26,7 +28,16 @@
 
   {#if cover}<img class="cover" src={cover} alt={post.title} />{/if}
 
+  {#if video}
+    <VideoPlayer video={video} title={post.title} caption={video.caption ?? ''} />
+  {/if}
+
   <div class="body">{@html body}</div>
+
+  {#if gallery.length}
+    <h2 class="gallery-title">Фотографии</h2>
+    <MediaGallery items={gallery} columns={gallery.length === 1 ? 1 : 3} />
+  {/if}
 
   {#if post.tags?.length}
     <p class="tags">
@@ -42,6 +53,8 @@
   .cover { width: 100%; border-radius: 12px; margin-bottom: 1.5rem; }
   .tags { display: flex; gap: 0.4rem; flex-wrap: wrap; margin: 2rem 0 0; padding-top: 1.5rem; border-top: 1px solid #e5e7eb; }
   .tags span { background: #f3f4f6; color: #4b5563; font-size: 0.75rem; padding: 0.15rem 0.5rem; border-radius: 999px; }
+
+  .gallery-title { margin: 2rem 0 0; font-size: 1.35rem; }
 
   .body { line-height: 1.75; font-size: 1.05rem; }
   .body :global(h2) { margin: 2rem 0 0.5rem; font-size: 1.35rem; }

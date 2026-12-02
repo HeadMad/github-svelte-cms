@@ -53,7 +53,7 @@
     "prepublishOnly": "npm run package && publint",
     "check": "npm run package && svelte-check --tsconfig ./jsconfig.json",
     "lint:package": "publint",
-    "test": "node test/unit.test.js && node test/loader.test.js && node test/commit.test.js",
+    "test": "node test/unit.test.js && node test/loader.test.js && node test/commit.test.js && node test/media.test.js",
     "test:api": "node test/api.test.js",
     "verify": "npm run check && npm test && npm run build && publint"
   },

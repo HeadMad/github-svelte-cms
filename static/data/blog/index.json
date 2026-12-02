@@ -1,5 +1,19 @@
 [
   {
+    "slug": "video-po-chastyam",
+    "title": "Видео по частям: HLS в статье",
+    "date": "2026-12-01",
+    "excerpt": "Пример видео, которое грузится сегментами: плеер тянет только то, что нужно сейчас.",
+    "cover": "/media/hls-demo/poster.jpg",
+    "author": "HeadMad",
+    "tags": [
+      "video",
+      "hls",
+      "cms"
+    ],
+    "featured": false
+  },
+  {
     "slug": "o-jizni",
     "title": "О жизни",
     "date": "2026-12-01",
@@ -17,7 +31,7 @@
     "title": "Как это работает",
     "date": "2026-11-30",
     "excerpt": "Демонстрационная статья: её можно изменить или удалить в админке.",
-    "cover": "",
+    "cover": "/media/demo-git-cms-flow.jpg",
     "author": "HeadMad",
     "tags": [
       "cms",

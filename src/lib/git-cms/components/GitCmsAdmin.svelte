@@ -25,9 +25,11 @@
 
   let values = $state({});
   let original = $state({});
-  let media = $state({});
+  let media = $state({});          // простое поле image: один файл
+  let mediaSets = $state({});      // gallery/video: [{ slot, file, dir }]
   let errors = $state({});
   let saving = $state(false);
+  let progress = $state(null);     // { done, total } — загрузка блобов
   let toast = $state(null);
 
   let booted = false;
@@ -131,6 +133,7 @@
     if ('date' in values) values.date = new Date().toISOString().slice(0, 10);
     original = {};
     media = {};
+    mediaSets = {};
     errors = {};
     mode = 'edit';
   }
@@ -141,6 +144,7 @@
     values = { ...emptyValues(config.collections[activeName]), ...record };
     original = record;
     media = {};
+    mediaSets = {};
     errors = {};
     mode = 'edit';
   }
@@ -157,6 +161,7 @@
       values = { ...record };
       original = record;
       media = {};
+      mediaSets = {};
       errors = {};
       mode = 'edit';
     } catch (e) {
@@ -169,11 +174,30 @@
     else delete media[field];
   }
 
+  /** Очередь файлов поля gallery/video: пришла из дочерних компонентов целиком. */
+  function setMediaSet(field, list) {
+    if (Array.isArray(list) && list.length) mediaSets[field] = list;
+    else delete mediaSets[field];
+  }
+
   async function collectMedia() {
     const out = [];
     for (const [field, file] of Object.entries(media)) {
       if (!file) continue;
       out.push({ field, name: file.name, bytes: new Uint8Array(await file.arrayBuffer()) });
+    }
+    for (const [field, list] of Object.entries(mediaSets)) {
+      for (const item of list ?? []) {
+        if (!item?.file) continue;
+        out.push({
+          field,
+          name: item.file.name,
+          bytes: new Uint8Array(await item.file.arrayBuffer()),
+          slot: item.slot,
+          dir: item.dir,
+          meta: item.meta
+        });
+      }
     }
     return out;
   }
@@ -188,11 +212,21 @@
     }
 
     saving = true;
+    progress = null;
     try {
       const pending = await collectMedia();
       const result =
         schema.type === 'single'
-          ? await saveSingle({ client, config, collection: activeName, values, original, media: pending, role })
+          ? await saveSingle({
+              client,
+              config,
+              collection: activeName,
+              values,
+              original,
+              media: pending,
+              role,
+              onProgress: (state) => (progress = state)
+            })
           : await saveItem({
               client,
               config,
@@ -200,7 +234,8 @@
               values,
               original,
               media: pending,
-              role
+              role,
+              onProgress: (state) => (progress = state)
             });
 
       notify(result.message, { prUrl: result.prUrl });
@@ -210,6 +245,7 @@
       notify(e?.message ?? 'Не удалось сохранить', { type: 'error' });
     } finally {
       saving = false;
+      progress = null;
     }
   }
 
@@ -312,7 +348,7 @@
           {#if mode === 'edit'}
             <button class="gc-ghost" type="button" onclick={() => (mode = 'list')} disabled={saving}>← К списку</button>
             <button class="gc-primary" type="button" onclick={save} disabled={saving}>
-              {saving ? 'Сохраняем…' : 'Сохранить'}
+              {saving ? (progress ? `Загружаем ${progress.done}/${progress.total}…` : 'Сохраняем…') : 'Сохранить'}
             </button>
           {:else}
             {#if config.github.mediaDir && (role === 'admin' || role === 'editor')}
@@ -358,6 +394,7 @@
             {errors}
             {media}
             onmedia={setMedia}
+            onslots={setMediaSet}
             disabled={saving || !writable}
           />
 

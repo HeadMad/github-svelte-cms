@@ -1,6 +1,8 @@
 <script>
   import { renderMarkdown } from '../markdown.js';
+  import GalleryUploader from './GalleryUploader.svelte';
   import MediaUploader from './MediaUploader.svelte';
+  import VideoField from './VideoField.svelte';
 
   let {
     schema,
@@ -8,6 +10,7 @@
     errors = {},
     media = {},
     onmedia = () => {},
+    onslots = () => {},
     disabled = false
   } = $props();
 
@@ -94,7 +97,10 @@
     {@const id = `gc-f-${field.name}`}
     {@const invalid = Boolean(errors[field.name])}
 
-    <div class="gc-field" class:gc-wide={field.type === 'textarea' || field.type === 'markdown' || field.type === 'image'}>
+    <div
+      class="gc-field"
+      class:gc-wide={['textarea', 'markdown', 'image', 'gallery', 'video'].includes(field.type)}
+    >
       {#if field.type === 'boolean'}
         <label class="gc-check" for={id}>
           <input id={id} type="checkbox" bind:checked={values[field.name]} {disabled} />
@@ -111,6 +117,27 @@
             if (!file) values[name] = '';
           }}
         />
+      {:else if field.type === 'gallery'}
+        <GalleryUploader
+          field={field.name}
+          label={field.label}
+          bind:value={values[field.name]}
+          onfiles={onslots}
+          max={field.max ?? 24}
+          hint={field.hint ?? ''}
+          {disabled}
+        />
+        {#if invalid}<p class="gc-invalid">{errors[field.name]}</p>{/if}
+      {:else if field.type === 'video'}
+        <VideoField
+          field={field.name}
+          label={field.label}
+          bind:value={values[field.name]}
+          onfiles={onslots}
+          hint={field.hint ?? ''}
+          {disabled}
+        />
+        {#if invalid}<p class="gc-invalid">{errors[field.name]}</p>{/if}
       {:else}
         <label class="gc-label" for={id}>
           {field.label}

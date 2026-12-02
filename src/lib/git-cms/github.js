@@ -156,12 +156,12 @@ export class GitHubClient {
    * один повтор, и builder вызывается заново — файлы пересобираются от актуального head,
    * а не переиспользуются устаревшие значения (иначе чужие записи в index.json были бы потеряны).
    */
-  async commitFiles(filesOrBuilder, message, targetBranch = this.branch) {
+  async commitFiles(filesOrBuilder, message, targetBranch = this.branch, options = {}) {
     for (let attempt = 0; ; attempt++) {
       const files =
         typeof filesOrBuilder === 'function' ? await filesOrBuilder() : filesOrBuilder;
       try {
-        return await this.#commitFilesOnce(files, message, targetBranch);
+        return await this.#commitFilesOnce(files, message, targetBranch, options);
       } catch (e) {
         if (attempt === 0 && (e.status === 409 || e.status === 422)) continue;
         throw e;
@@ -169,23 +169,12 @@ export class GitHubClient {
     }
   }
 
-  async #commitFilesOnce(files, message, targetBranch) {
+  async #commitFilesOnce(files, message, targetBranch, { onProgress, concurrency = 4 } = {}) {
     const headSha = await this.getHeadSha(targetBranch);
     const head = await this.request(`${this.repoPath}/git/commits/${headSha}`);
     const baseTree = head.tree.sha;
 
-    const tree = [];
-    for (const file of files) {
-      if (file.content === null) {
-        tree.push({ path: file.path, mode: '100644', type: 'blob', sha: null });
-        continue;
-      }
-      const blob = await this.request(`${this.repoPath}/git/blobs`, {
-        method: 'POST',
-        body: { content: encodeBase64(file.content), encoding: 'base64' }
-      });
-      tree.push({ path: file.path, mode: '100644', type: 'blob', sha: blob.sha });
-    }
+    const tree = await this.#buildTree(files, onProgress, concurrency);
 
     const newTree = await this.request(`${this.repoPath}/git/trees`, {
       method: 'POST',
@@ -203,6 +192,47 @@ export class GitHubClient {
     });
 
     return commit;
+  }
+
+  /**
+   * Загрузить блобы и собрать элементы дерева.
+   *
+   * Блобы уходят параллельно (по умолчанию 4 одновременно): коммит с 60 сегментами
+   * видео не должен занимать минуту, но и в лимит 5000 запросов/час не хочется влететь.
+   * onProgress зовётся после каждого файла — на этом строится полоса загрузки в админке.
+   */
+  async #buildTree(files, onProgress, concurrency) {
+    const tree = new Array(files.length);
+    const queue = [];
+
+    files.forEach((file, index) => {
+      if (file.content === null) {
+        tree[index] = { path: file.path, mode: '100644', type: 'blob', sha: null };
+      } else {
+        queue.push({ file, index });
+      }
+    });
+
+    const total = queue.length;
+    let done = 0;
+    if (total) onProgress?.({ phase: 'upload', done: 0, total });
+
+    const worker = async () => {
+      for (let next = queue.shift(); next; next = queue.shift()) {
+        const blob = await this.request(`${this.repoPath}/git/blobs`, {
+          method: 'POST',
+          body: { content: encodeBase64(next.file.content), encoding: 'base64' }
+        });
+        tree[next.index] = { path: next.file.path, mode: '100644', type: 'blob', sha: blob.sha };
+        done += 1;
+        onProgress?.({ phase: 'upload', done, total });
+      }
+    };
+
+    const lanes = Math.max(1, Math.min(concurrency, total || 1));
+    await Promise.all(Array.from({ length: lanes }, worker));
+
+    return tree;
   }
 
   async getHeadSha(branch = this.branch) {
